@@ -210,7 +210,8 @@ function rowToPayload(actor: Actor, data: Record<string, string>, lk: Lookups) {
       else p[col.field] = e;
     } else p[col.field] = raw;
   }
-  for (const c of COLUMNS) if (c.required && !p[c.field] && !(p.assetCode && c.field !== "assetCode")) errors.push(`${c.header} is required`);
+  const filled = new Set(Object.entries(data).filter(([, v]) => v !== "").map(([h]) => HEADER_MAP.get(normHeader(h))?.field));
+  for (const c of COLUMNS) if (c.required && !filled.has(c.field) && !p.assetCode) errors.push(`${c.header} is required`);
 
   const ref = <T,>(map: Map<string, T>, field: string, header: string) => {
     const v = p[field] as string | undefined;

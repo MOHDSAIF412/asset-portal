@@ -1,0 +1,264 @@
+/**
+ * End-to-end smoke test through a real browser against a running server.
+ *   BASE_URL=http://localhost:3100 ADMIN_PASSWORD=... CHROME_PATH=/usr/bin/google-chrome npm run test:smoke
+ * Expects a freshly seeded database (SEED_DEMO_DATA=true) whose admin still has to change password.
+ */
+import { chromium, type Page } from "playwright-core";
+import { mkdirSync, writeFileSync } from "node:fs";
+
+const BASE = process.env.BASE_URL ?? "http://localhost:3100";
+const ADMIN = process.env.ADMIN_USER ?? "admin";
+const PW = process.env.ADMIN_PASSWORD ?? "";
+const NEW_PW = "Smoke-test-pass-2026";
+const SHOTS = process.env.SHOTS_DIR ?? "/tmp/smoke-shots";
+mkdirSync(SHOTS, { recursive: true });
+
+let failures = 0;
+const step = async (name: string, fn: () => Promise<void>) => {
+  try {
+    await fn();
+    console.log(`  ✓ ${name}`);
+  } catch (e) {
+    failures++;
+    console.log(`  ✗ ${name}\n      ${(e as Error).message.split("\n")[0]}`);
+  }
+};
+const expectText = async (page: Page, text: string | RegExp) => {
+  await page.getByText(text).filter({ visible: true }).first().waitFor({ timeout: 8000 });
+};
+const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+
+async function login(page: Page, id: string, pw: string) {
+  await page.goto(`${BASE}/login`);
+  await page.fill("#identifier", id);
+  await page.fill("#password", pw);
+  await page.click("button[type=submit]");
+}
+
+async function main() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+
+  console.log("Authentication");
+  await step("unauthenticated users are sent to sign-in", async () => {
+    await page.goto(`${BASE}/assets`);
+    await page.waitForURL(/\/login/);
+    await shot(page, "01-login");
+  });
+  await step("wrong password is refused with a generic message", async () => {
+    await login(page, ADMIN, "wrong-password-1");
+    await expectText(page, "User ID or password is incorrect");
+  });
+  await step("seeded admin must change password at first sign-in", async () => {
+    await login(page, ADMIN, PW);
+    await page.waitForURL(/\/account\/password/);
+    await expectText(page, "You must set a new password");
+    await page.goto(`${BASE}/assets`);
+    await page.waitForURL(/\/account\/password/);
+    await page.fill("#current", PW);
+    await page.fill("#password", NEW_PW);
+    await page.fill("#confirm", NEW_PW);
+    await page.click("button[type=submit]");
+    await page.waitForURL(`${BASE}/?pw=1`);
+  });
+
+  console.log("Dashboard and register");
+  await step("dashboard shows real counts from the demo register", async () => {
+    await page.goto(BASE);
+    await expectText(page, "Total assets");
+    await expectText(page, "Operational status");
+    await shot(page, "02-dashboard");
+  });
+  await step("register lists, searches and filters", async () => {
+    await page.goto(`${BASE}/assets`);
+    await expectText(page, "Chiller 1");
+    await shot(page, "03-register");
+    await page.goto(`${BASE}/assets?maintenanceClass=non_maintainable`);
+    await expectText(page, "Reception desk");
+    if (await page.getByText("Chiller 1").filter({ visible: true }).count()) throw new Error("filter did not apply");
+    await page.goto(`${BASE}/assets?q=DEMO-GEN`);
+    await expectText(page, "Standby generator");
+  });
+  await step("asset profile shows separate statuses, age and timeline", async () => {
+    await page.goto(`${BASE}/assets?q=Chiller%201`);
+    await page.getByRole("link", { name: "Chiller 1" }).first().click();
+    await page.waitForURL(/\/assets\/[0-9a-f-]{36}$/);
+    await expectText(page, "Maintenance class");
+    await expectText(page, /\d+\.\d years/);
+    await shot(page, "04-profile");
+    await page.getByRole("link", { name: /Lifecycle timeline/ }).click();
+    await expectText(page, "Asset created");
+    await page.getByRole("link", { name: "Details" }).click();
+    await expectText(page, "Cooling capacity");
+  });
+
+  let assetUrl = "";
+  console.log("Create, edit, archive");
+  await step("form blocks invalid input with field errors", async () => {
+    await page.goto(`${BASE}/assets/new`);
+    await page.click("button[type=submit]");
+    await expectText(page, "Asset name is required");
+  });
+  await step("create a non-maintainable asset; PPM is disabled for it", async () => {
+    await page.goto(`${BASE}/assets/new`);
+    await page.fill("#name", "Smoke test sofa");
+    const cat = page.locator("#categoryId");
+    await cat.selectOption({ label: "Furniture & fittings (FF)" });
+    await page.selectOption("#maintenanceClass", "non_maintainable");
+    if (!(await page.locator("#ppmRequired").isDisabled())) throw new Error("PPM checkbox still enabled");
+    await page.locator("#locationId").selectOption({ label: /GF-LOB/ as unknown as string }).catch(async () => {
+      const v = await page.locator("#locationId option", { hasText: "GF-LOB" }).first().getAttribute("value");
+      await page.selectOption("#locationId", v!);
+    });
+    await page.fill("#installationDate", "2020-01-15");
+    await shot(page, "05-new-asset");
+    await page.click("button[type=submit]");
+    await page.waitForURL(/\/assets\/[0-9a-f-]{36}\?saved=1/);
+    assetUrl = page.url().split("?")[0];
+    await expectText(page, "Smoke test sofa");
+    await expectText(page, "Non-maintainable");
+  });
+  await step("edit records a status change on the timeline and in the audit history", async () => {
+    await page.goto(`${assetUrl}/edit`);
+    await page.selectOption("#operationalStatus", "standby");
+    await page.click("button[type=submit]");
+    await page.waitForURL(/saved=1/);
+    await page.goto(`${assetUrl}?tab=lifecycle`);
+    await expectText(page, "Operational status changed from In service to Standby");
+    await page.goto(`${assetUrl}?tab=history`);
+    await expectText(page, "operationalStatus");
+    await shot(page, "06-audit-history");
+  });
+  await step("duplicate serial is flagged and needs confirmation", async () => {
+    await page.goto(`${BASE}/assets/new`);
+    await page.fill("#name", "Copy of chiller");
+    await page.locator("#categoryId").selectOption({ label: "HVAC (HVAC)" });
+    const v = await page.locator("#locationId option", { hasText: "RF" }).first().getAttribute("value");
+    await page.selectOption("#locationId", v!);
+    await page.fill("#manufacturer", "Demo Chillers Co");
+    await page.fill("#serialNumber", "DEMO-CH-0001");
+    await page.selectOption("#maintenanceFrequency", "Monthly");
+    await page.click("button[type=submit]");
+    await expectText(page, /Possible duplicate of DEMO|Possible duplicate of AST/);
+    await shot(page, "07-duplicate");
+  });
+  await step("archive needs a reason and keeps the record", async () => {
+    await page.goto(assetUrl);
+    await page.getByRole("button", { name: "Archive" }).click();
+    await page.fill("#reason", "Entered for smoke test");
+    await page.getByRole("button", { name: "Archive asset" }).click();
+    await expectText(page, /Archived on/);
+  });
+
+  console.log("Import");
+  await step("CSV import previews errors and imports valid rows", async () => {
+    const csv = [
+      "Asset Name,Category Code,Location Path,Maintenance Class,Maintenance Strategy,PPM Required,Maintenance Frequency,Serial Number,Commissioning Date",
+      "Imported pump,FIRE,DEMO-CL/DEMO-FM/DEMO-TWR/B1/GF/GF-PR,Maintainable,PPM,Yes,Monthly,SMK-001,15/01/2019",
+      "Broken row,NOPE,DEMO-CL/NOWHERE,Sometimes,,,,,",
+    ].join("\n");
+    const file = `${SHOTS}/import.csv`;
+    writeFileSync(file, csv);
+    await page.goto(`${BASE}/assets/import`);
+    await page.setInputFiles("input[type=file]", file);
+    await page.getByRole("button", { name: "Upload and preview" }).click();
+    await page.waitForURL(/\/assets\/import\/[0-9a-f-]{36}/);
+    await expectText(page, '2 rows · 1 valid · 1 with errors');
+    await expectText(page, 'Category Code "NOPE" does not exist');
+    await shot(page, "08-import-preview");
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download error report" }).click()]);
+    if (!(await dl.suggestedFilename()).endsWith(".csv")) throw new Error("no csv error report");
+    await page.getByRole("button", { name: /Import 1 valid row/ }).click();
+    await page.getByRole("button", { name: "Import now" }).click();
+    await page.waitForURL(/done=1/);
+    await expectText(page, "Imported 1 row(s)");
+  });
+  await step("export downloads an Excel file", async () => {
+    await page.goto(`${BASE}/assets`);
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export Excel" }).click()]);
+    if (!(await dl.suggestedFilename()).endsWith(".xlsx")) throw new Error("not xlsx");
+  });
+
+  console.log("Users, roles, scope");
+  let inviteLink = "";
+  await step("invite a contractor limited to one site and get a one-time link", async () => {
+    await page.goto(`${BASE}/admin/users/new`);
+    await page.fill("#fullName", "Smoke Contractor");
+    await page.fill("#userCode", "smoke.contractor");
+    await page.fill("#employeeId", "CTR-77");
+    await page.getByLabel(/^Contractor/).check();
+    const villa = page.locator("label", { hasText: "DEMO-VIL" }).locator("input");
+    await villa.check();
+    await shot(page, "09-invite");
+    await page.getByRole("button", { name: /Create and get invitation link/ }).click();
+    const input = page.locator("input[readonly]").first();
+    await input.waitFor();
+    inviteLink = await input.inputValue();
+    if (!inviteLink.includes("/invite/")) throw new Error("no invite link");
+  });
+  await step("roles matrix renders", async () => {
+    await page.goto(`${BASE}/admin/roles`);
+    await expectText(page, "Always has every permission");
+    await shot(page, "10-roles");
+  });
+  await step("audit log shows sign-ins and changes", async () => {
+    await page.goto(`${BASE}/admin/audit`);
+    await expectText(page, "auth.login");
+    await expectText(page, "asset.update");
+    await shot(page, "11-audit");
+  });
+
+  const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const p2 = await ctx2.newPage();
+  p2.on("pageerror", (e) => errors.push(e.message));
+  await step("invited contractor activates and signs in with employee ID (mobile)", async () => {
+    await p2.goto(inviteLink.replace(/^https?:\/\/[^/]+/, BASE));
+    await p2.fill("#password", "Contractor-pass-1");
+    await p2.fill("#confirm", "Contractor-pass-1");
+    await p2.click("button[type=submit]");
+    await p2.waitForURL(/login\?set=1/);
+    await login(p2, "ctr-77", "Contractor-pass-1");
+    await p2.waitForURL(/\/assets$/);
+    await expectText(p2, "Villa 01 split AC");
+    await shot(p2, "12-mobile-contractor-register");
+  });
+  await step("contractor sees only the villa compound and has no admin menu", async () => {
+    await expectText(p2, "Villa 01 split AC");
+    if (await p2.getByText("Chiller 1").filter({ visible: true }).count()) throw new Error("contractor can see other sites");
+    await p2.goto(`${BASE}/admin/users`);
+    await p2.waitForURL(/forbidden/);
+    await p2.goto(assetUrl);
+    await expectText(p2, "Not found");
+  });
+  await step("contractor cannot write through the API either", async () => {
+    const r = await p2.request.post(`${BASE}/api/v1/assets`, { data: { name: "x" }, headers: { origin: BASE } });
+    if (r.status() !== 403) throw new Error(`expected 403, got ${r.status()}`);
+    const cross = await p2.request.post(`${BASE}/api/v1/assets`, { data: { name: "x" }, headers: { origin: "https://evil.example" } });
+    if (cross.status() !== 403) throw new Error(`cross-site expected 403, got ${cross.status()}`);
+  });
+  await step("deactivating the contractor signs them out immediately", async () => {
+    await page.goto(`${BASE}/admin/users`);
+    await page.getByRole("link", { name: "Smoke Contractor" }).click();
+    await page.getByRole("button", { name: "Deactivate" }).click();
+    await page.getByRole("button", { name: "Deactivate" }).last().click();
+    await expectText(page, "Inactive");
+    await p2.goto(`${BASE}/assets`);
+    await p2.waitForURL(/\/login/);
+  });
+
+  if (errors.length) {
+    failures++;
+    console.log(`  ✗ browser errors: ${errors.join(" | ")}`);
+  }
+  await browser.close();
+  console.log(failures ? `\n${failures} smoke step(s) failed` : "\nAll smoke steps passed");
+  process.exit(failures ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

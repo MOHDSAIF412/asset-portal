@@ -365,6 +365,17 @@ describe("A9 dashboard figures come from real data", () => {
     expect(sb.totals.total).toBe((await listAssets(db, fm)).total);
     expect(sb.totals.total).toBeLessThan(s.totals.total);
   });
+  it("every dashboard figure drills down to the same number of register rows", async () => {
+    const s = await registerSummary(db, admin);
+    const n = async (q: Record<string, string>) => (await listAssets(db, admin, q)).total;
+    expect(await n({ missing: "dates" })).toBe(s.totals.noDates);
+    expect(await n({ missing: "life" })).toBe(s.totals.noLife);
+    expect(await n({ missing: "serial" })).toBe(s.totals.noSerial);
+    expect(await n({ warranty: "expired" })).toBe(s.totals.warrantyExpired);
+    expect(await n({ criticalEquipment: "yes" })).toBe(s.totals.criticalEquip);
+    expect(await n({ operationalStatus: "in_service" })).toBe(s.byStatus.in_service ?? 0);
+    for (const c of s.bySite) expect(await n({ locationId: c.locationId })).toBe(c.n);
+  });
 });
 
 describe("misc integrity", () => {

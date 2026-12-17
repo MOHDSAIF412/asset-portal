@@ -1,0 +1,102 @@
+# Asset Lifecycle Portal
+
+Enterprise asset management and asset lifecycle portal for Facilities Management operations.
+Next.js 16 + TypeScript, PostgreSQL 16, Drizzle ORM with versioned SQL migrations.
+
+**Status: Phase 1 (Foundation) complete.** See [docs/PHASES.md](docs/PHASES.md) for the plan and
+[docs/PHASE1-ACCEPTANCE.md](docs/PHASE1-ACCEPTANCE.md) for the acceptance criteria and how they're tested.
+
+## Run it with Docker Compose
+
+```bash
+cp .env.example .env
+# Set at least POSTGRES_PASSWORD and SEED_ADMIN_PASSWORD (10+ chars, a letter and a number).
+# SEED_DEMO_DATA=true loads 11 obviously fictitious "DEMO" assets for a first look.
+docker compose up -d --build
+open http://localhost:3000        # sign in as SEED_ADMIN_USER_ID (default: admin)
+```
+
+The `migrate` service applies migrations and seeds the organisation, the default 7-level location
+hierarchy, the 10 starter roles and the first super administrator, then exits. The admin must change
+their password at first sign-in. The database is not published to the host.
+
+## Local development
+
+```bash
+npm ci
+cp .env.example .env              # point DATABASE_URL at a local PostgreSQL 16
+npm run db:migrate && npm run db:seed
+npm run dev
+```
+
+| Command | What it does |
+|---|---|
+| `npm run db:generate` | Generate a new SQL migration from `src/db/schema.ts` changes (commit the file in `drizzle/`) |
+| `npm run db:migrate` | Apply pending migrations |
+| `npm run db:seed` | Idempotent bootstrap (org, levels, roles, first admin, optional demo data) |
+| `npm run typecheck` | TypeScript strict check |
+| `npm test` | Unit + integration tests. Integration tests **wipe** `TEST_DATABASE_URL` (must contain "test") |
+| `npm run test:smoke` | 20-step browser test against a running, freshly seeded server (`BASE_URL`, `ADMIN_PASSWORD`, `CHROME_PATH`) |
+
+## Environment variables
+
+All server-side; nothing is exposed to the browser. See `.env.example`.
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string |
+| `TEST_DATABASE_URL` | Disposable database for integration tests |
+| `APP_URL` | Public base URL, used in invitation and reset links |
+| `COOKIE_SECURE` | `true` in any deployed environment (HTTPS) |
+| `SEED_ORG_NAME`, `SEED_ORG_CODE` | Organisation created on first seed |
+| `SEED_ADMIN_USER_ID`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | First super administrator (only created when no users exist) |
+| `SEED_DEMO_DATA` | `true` to load demo data into an empty register |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `APP_PORT` | Docker Compose only |
+
+## Architecture
+
+```
+src/db/schema.ts            Tables, enums, constraints (single source for migrations)
+drizzle/                    Versioned SQL migrations, incl. append-only triggers
+src/lib/                    Pure, framework-free rules: dates/age, permissions catalogue, labels, diff
+src/server/services/        Business logic. Every function takes (db|tx, actor, input) and checks
+                            permission + location scope itself; UI and API both call these.
+src/server/auth/            Password hashing (scrypt), sessions, lockout, invite/reset tokens
+src/app/(app)/              Pages (server components)
+src/app/actions/            Server actions: thin wrappers that run services in one transaction
+src/app/api/v1/             JSON API over the same services
+tests/unit, tests/integration, tests/smoke
+```
+
+Key rules enforced in the **database**, not just the app:
+- `lifecycle_events` and `audit_logs` are append-only (UPDATE/DELETE raise an error). The only allowed
+  update is the one-time approval stamp on an event that needs approval.
+- `assets` rows cannot be deleted (archive instead).
+- A non-maintainable asset cannot have `ppm_required = true` or a PPM/statutory/condition-based strategy.
+- Asset codes are unique per organisation and allocated under a row lock (no duplicates under load).
+- Location codes are unique among siblings.
+
+## Security model
+
+- Login by assigned User ID, employee ID or email (case-insensitive) + password.
+- scrypt password hashing (Node `crypto`, N=32768, r=8, p=3), parameters stored per hash.
+- Server-side sessions: random 256-bit token in an httpOnly, SameSite=Lax cookie; only its SHA-256 is
+  stored. 12 h idle timeout, 7 day absolute limit. Deactivation and password resets kill sessions.
+- 5 failed attempts lock the account for 15 minutes. Unknown users and wrong passwords get the same answer.
+- Permissions are (module × action) per role, stored in the database, loaded on every request.
+  Users can be limited to any set of locations (and everything beneath them). Out-of-scope records
+  return "not found".
+- No privilege escalation: you can only grant roles and permissions you hold yourself; you can't change
+  your own roles, scope or active status.
+- API writes require a same-origin `Origin` header (CSRF). Server actions get Next.js's built-in check.
+- Every important change writes an audit row with actor, time, IP and a field-level before/after diff.
+
+## Backup and restore
+
+```bash
+# Backup (daily cron recommended; keep copies off the server)
+docker compose exec -T db pg_dump -U portal -Fc portal > backup-$(date +%F).dump
+# Restore into an empty database
+docker compose exec -T db pg_restore -U portal -d portal --clean --if-exists < backup-YYYY-MM-DD.dump
+```
+Test a restore at least quarterly. Automated backups and a tested runbook are part of Phase 5.

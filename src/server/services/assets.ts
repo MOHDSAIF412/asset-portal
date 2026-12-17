@@ -387,6 +387,9 @@ export const listQuerySchema = z.object({
   condition: z.enum(keys(CONDITION)).optional(),
   criticality: z.enum(keys(CRITICALITY)).optional(),
   lifecycleStage: z.enum(keys(LIFECYCLE_STAGE)).optional(),
+  criticalEquipment: z.enum(["yes"]).optional(),
+  warranty: z.enum(["expired", "expiring"]).optional(),
+  missing: z.enum(["dates", "life", "serial", "manufacturer"]).optional(),
   archived: z.enum(["exclude", "include", "only"]).default("exclude"),
   sort: z.enum(Object.keys(SORTABLE) as [keyof typeof SORTABLE]).default("assetCode"),
   dir: z.enum(["asc", "desc"]).default("asc"),
@@ -430,6 +433,13 @@ async function listConditions(db: DbOrTx, actor: Actor, q: z.output<typeof listQ
   if (q.condition) conds.push(eq(assets.condition, q.condition));
   if (q.criticality) conds.push(eq(assets.criticality, q.criticality));
   if (q.lifecycleStage) conds.push(eq(assets.lifecycleStage, q.lifecycleStage));
+  if (q.criticalEquipment) conds.push(eq(assets.isCriticalEquipment, true));
+  if (q.warranty === "expired") conds.push(sql`${assets.warrantyExpiryDate} < current_date`);
+  if (q.warranty === "expiring") conds.push(sql`${assets.warrantyExpiryDate} between current_date and current_date + 90`);
+  if (q.missing === "dates") conds.push(sql`coalesce(${assets.commissioningDate}, ${assets.inServiceDate}, ${assets.installationDate}, ${assets.acquisitionDate}) is null`);
+  if (q.missing === "life") conds.push(isNull(assets.usefulLifeYears));
+  if (q.missing === "serial") conds.push(and(eq(assets.maintenanceClass, "maintainable"), isNull(assets.serialNumber))!);
+  if (q.missing === "manufacturer") conds.push(isNull(assets.manufacturer));
   return and(...conds);
 }
 

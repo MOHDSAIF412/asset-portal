@@ -18,7 +18,18 @@ function create(): DB {
   return drizzle(pool, { schema });
 }
 
-export const db: DB = globalForDb.__portalDb ?? (globalForDb.__portalDb = create());
+function getDb(): DB {
+  return globalForDb.__portalDb ?? (globalForDb.__portalDb = create());
+}
+
+/** Connects on first use, so `next build` can run without a database. */
+export const db: DB = new Proxy({} as DB, {
+  get(_t, prop) {
+    const real = getDb();
+    const v = Reflect.get(real, prop, real);
+    return typeof v === "function" ? v.bind(real) : v;
+  },
+});
 
 export async function closeDb() {
   await globalForDb.__portalPool?.end();
