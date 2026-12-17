@@ -87,6 +87,9 @@ export async function approveEventAction(_: ActionState, form: FormData): Promis
   const res = await runTx(async (tx) => {
     await approveLifecycleEvent(tx, actor, String(form.get("eventId")), await clientIp());
   });
-  if (res.ok) revalidatePath(`/assets/${String(form.get("assetId"))}`);
+  if (res.ok) {
+    revalidatePath(`/assets/${String(form.get("assetId"))}`);
+    revalidatePath("/approvals");
+  }
   return res;
 }

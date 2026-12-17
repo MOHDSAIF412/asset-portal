@@ -126,6 +126,36 @@ export const DOCUMENT_KIND = {
   datasheet: "Datasheet",
   invoice: "Invoice / PO",
   other: "Other",
+  before_photo: "Photo before work",
+  after_photo: "Photo after work",
+} as const;
+export const WORK_TYPE = {
+  planned: "Planned maintenance",
+  preventive: "Preventive (PPM)",
+  corrective: "Corrective",
+  reactive: "Reactive",
+  breakdown: "Breakdown",
+  condition_based: "Condition-based",
+  statutory: "Statutory",
+  inspection_visit: "Inspection visit",
+  emergency: "Emergency repair",
+  refurbishment: "Refurbishment",
+  component_replacement: "Component replacement",
+} as const;
+/** Work types a PPM schedule may raise. */
+export const PLANNED_WORK_TYPES = ["preventive", "planned", "statutory", "condition_based", "inspection_visit"] as const;
+/** Work types whose cost counts as repair spend in the lifecycle engine. */
+export const REPAIR_WORK_TYPES = ["corrective", "reactive", "breakdown", "emergency", "component_replacement"] as const;
+export const WORK_PRIORITY = { emergency: "Emergency", high: "High", medium: "Medium", low: "Low" } as const;
+/** Default response window per priority, in days from reporting, used when no due date is given. */
+export const PRIORITY_DUE_DAYS = { emergency: 0, high: 2, medium: 7, low: 30 } as const;
+export const WORK_STATUS = {
+  open: "Open",
+  in_progress: "In progress",
+  on_hold: "On hold",
+  completed: "Awaiting verification",
+  closed: "Closed",
+  cancelled: "Cancelled",
 } as const;
 export const WARRANTY_CLAIM_STATUS = { open: "Open", accepted: "Accepted", rejected: "Rejected", closed: "Closed" } as const;
 
@@ -137,6 +167,9 @@ export type LifecycleStage = keyof typeof LIFECYCLE_STAGE;
 export type MaintenanceStrategy = keyof typeof MAINTENANCE_STRATEGY;
 export type Ownership = keyof typeof OWNERSHIP;
 export type LifecycleEventType = keyof typeof LIFECYCLE_EVENT;
+export type WorkType = keyof typeof WORK_TYPE;
+export type WorkStatus = keyof typeof WORK_STATUS;
+export type WorkPriority = keyof typeof WORK_PRIORITY;
 
 export const keys = <T extends Record<string, string>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
 export const label = (o: Record<string, string>, v: string | null | undefined) => (v ? (o[v] ?? v) : "—");

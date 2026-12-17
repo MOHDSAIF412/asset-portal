@@ -97,10 +97,12 @@ async function main() {
 
   let assetUrl = "";
   console.log("Create, edit, archive");
-  await step("form blocks invalid input with field errors", async () => {
+  await step("form blocks invalid input with field errors and keeps what was typed", async () => {
     await page.goto(`${BASE}/assets/new`);
+    await page.fill("#serialNumber", "KEEP-ME-01");
     await page.click("button[type=submit]");
     await expectText(page, "Asset name is required");
+    if ((await page.inputValue("#serialNumber")) !== "KEEP-ME-01") throw new Error("asset form lost what was typed");
   });
   await step("create a non-maintainable asset; PPM is disabled for it", async () => {
     await page.goto(`${BASE}/assets/new`);
@@ -190,6 +192,7 @@ async function main() {
     await page.fill("#userCode", "smoke.contractor");
     await page.fill("#employeeId", "CTR-77");
     await page.getByLabel(/^Contractor/).check();
+    await page.selectOption("#contractorId", { label: "Demo Cooling Services (sample)" });
     const villa = page.locator("label", { hasText: "DEMO-VIL" }).locator("input");
     await villa.check();
     await shot(page, "09-invite");
@@ -291,6 +294,78 @@ async function main() {
     await expectText(page, /re-scored|Saved/i);
   });
 
+  console.log("Phase 3: work orders, PPM, contractors, approvals");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  mkdirSync(`${SHOTS}/files`, { recursive: true });
+  writeFileSync(`${SHOTS}/files/before.png`, png);
+  let breakdownUrl = "";
+  let ctrWoUrl = "";
+  const chillerId = () => chillerUrl.split("/assets/")[1].split(/[?#]/)[0];
+  await step("PPM page lists demo schedules and the work order raised ahead of the due date", async () => {
+    await page.goto(`${BASE}/ppm?due=all`);
+    await expectText(page, "Monthly AHU service");
+    await expectText(page, "Quarterly split AC service");
+    const wo = page.getByRole("link", { name: /WO-\d{6}/ }).first();
+    await wo.waitFor({ timeout: 8000 });
+    await shot(page, "16-ppm");
+  });
+  await step("dashboard shows the maintenance figures", async () => {
+    await page.goto(`${BASE}/`);
+    await expectText(page, "Open work orders");
+    await expectText(page, "PPM compliance (12 mo)");
+  });
+  await step("PPM cannot be added to a non-maintainable asset", async () => {
+    await page.goto(`${BASE}/assets?q=Reception%20desk`);
+    await page.getByRole("link", { name: "Reception desk" }).first().click();
+    await page.waitForURL(/\/assets\/[0-9a-f-]{36}$/);
+    await page.goto(`${page.url()}?tab=maintenance`);
+    await expectText(page, "This asset is non-maintainable");
+    if (await page.getByRole("button", { name: "Add PPM schedule" }).count()) throw new Error("PPM button shown on a non-maintainable asset");
+  });
+  await step("raise a breakdown on Chiller 1 and attach a before photo", async () => {
+    await page.goto(`${BASE}/work-orders/new?asset=${chillerId()}`);
+    await page.fill("#title", "Smoke: chiller tripped on high pressure");
+    await page.selectOption("#workType", "breakdown");
+    await page.selectOption("#priority", "high");
+    await page.fill("#problem", "Tripped twice this morning");
+    await page.selectOption("#setStatus", "out_of_service");
+    await page.getByRole("button", { name: "Raise work order" }).click();
+    await page.waitForURL(/\/work-orders\/[0-9a-f-]{36}\?raised=1/);
+    breakdownUrl = page.url().split("?")[0];
+    await expectText(page, /Work order WO-\d{6} raised/);
+    await page.locator("#wofile").setInputFiles(`${SHOTS}/files/before.png`);
+    await page.getByRole("button", { name: "Upload", exact: true }).click();
+    await expectText(page, /Uploaded/);
+  });
+  await step("breakdown work: start, complete with root cause and costs; no self-verification", async () => {
+    await page.goto(breakdownUrl);
+    await page.getByRole("button", { name: "Start work" }).click();
+    await expectText(page, "In progress");
+    await page.fill("#workPerformed", "Cleaned condenser coils, reset HP switch, tested under load");
+    await page.fill("#labourCost", "500");
+    await page.fill("#partsCost", "1200");
+    await page.fill("#downtimeHours", "6");
+    await page.getByRole("button", { name: "Mark completed" }).click();
+    await expectText(page, "Required for breakdowns and emergencies");
+    if ((await page.inputValue("#workPerformed")) === "") throw new Error("form lost what was typed after a validation error");
+    await page.fill("#rootCause", "Fouled condenser coil");
+    await page.getByRole("button", { name: "Mark completed" }).click();
+    await expectText(page, "You completed this, so someone else verifies it");
+    await shot(page, "17-work-order-awaiting");
+  });
+  await step("raise a job on the villa AC for the contractor company", async () => {
+    await page.goto(`${BASE}/assets?q=Villa%2001`);
+    await page.getByRole("link", { name: /Villa 01 split AC/ }).first().click();
+    await page.waitForURL(/\/assets\/[0-9a-f-]{36}$/);
+    const villaId = page.url().split("/assets/")[1];
+    await page.goto(`${BASE}/work-orders/new?asset=${villaId}`);
+    await page.fill("#title", "Smoke: villa AC not cooling");
+    await page.selectOption("#contractorId", { label: "Demo Cooling Services (sample)" });
+    await page.getByRole("button", { name: "Raise work order" }).click();
+    await page.waitForURL(/\/work-orders\/[0-9a-f-]{36}\?raised=1/);
+    ctrWoUrl = page.url().split("?")[0];
+  });
+
   const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const p2 = await ctx2.newPage();
   p2.on("pageerror", (e) => errors.push(e.message));
@@ -312,6 +387,47 @@ async function main() {
     await p2.waitForURL(/forbidden/);
     await p2.goto(assetUrl);
     await expectText(p2, "Not found");
+  });
+  await step("contractor sees only their company's work orders and completes one on mobile", async () => {
+    await p2.goto(`${BASE}/work-orders`);
+    await expectText(p2, "Smoke: villa AC not cooling");
+    if (await p2.getByText("Smoke: chiller tripped").filter({ visible: true }).count()) throw new Error("contractor sees an in-house job");
+    await p2.goto(breakdownUrl);
+    await expectText(p2, "Not found");
+    await p2.goto(ctrWoUrl);
+    await p2.getByRole("button", { name: "Start work" }).click();
+    await expectText(p2, "In progress");
+    await p2.fill("#workPerformed", "Cleaned filters and coil, topped up refrigerant");
+    await p2.fill("#contractorCost", "350");
+    await p2.getByRole("button", { name: "Mark completed" }).click();
+    await expectText(p2, "Awaiting verification");
+    await shot(p2, "18-mobile-contractor-work-order");
+  });
+  await step("contractor API: own jobs only, cannot raise work", async () => {
+    const r = await p2.request.get(`${BASE}/api/v1/work-orders?status=all`);
+    if (r.status() !== 200) throw new Error(`list ${r.status()}`);
+    const j = ((await r.json()) as { data: { rows: { contractorName: string | null }[] } }).data;
+    if (!j.rows.length || j.rows.some((x) => x.contractorName !== "Demo Cooling Services (sample)")) throw new Error("contractor API leaks other work");
+    const w = await p2.request.post(`${BASE}/api/v1/work-orders`, { data: { title: "x" }, headers: { origin: BASE } });
+    if (w.status() !== 403) throw new Error(`raise expected 403, got ${w.status()}`);
+  });
+  await step("approvals inbox lists the contractor's job; the manager verifies and closes it", async () => {
+    await page.goto(`${BASE}/approvals`);
+    await expectText(page, "Smoke: villa AC not cooling");
+    await shot(page, "19-approvals");
+    await page.goto(ctrWoUrl);
+    await page.getByRole("button", { name: "Verify and close" }).click();
+    await expectText(page, "Closed");
+    await page.goto(`${BASE}/notifications`);
+    await expectText(page, /awaiting verification/);
+  });
+  await step("work order API and PPM API answer for the manager", async () => {
+    const r = await page.request.get(`${BASE}/api/v1/work-orders?status=all`);
+    const j = ((await r.json()) as { data: { total: number } }).data;
+    if (r.status() !== 200 || j.total < 3) throw new Error(`work orders ${r.status()} total ${j.total}`);
+    const s2 = await page.request.get(`${BASE}/api/v1/ppm-schedules?due=all`);
+    const k = ((await s2.json()) as { data: unknown[] }).data;
+    if (s2.status() !== 200 || k.length < 2) throw new Error(`ppm ${s2.status()} ${k.length}`);
   });
   await step("contractor cannot write through the API either", async () => {
     const r = await p2.request.post(`${BASE}/api/v1/assets`, { data: { name: "x" }, headers: { origin: BASE } });

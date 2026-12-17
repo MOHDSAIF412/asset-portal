@@ -1,13 +1,13 @@
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { assetEvaluations, assets, conditionAssessments, inspections, lifecycleEvents, organizations, warranties } from "@/db/schema";
+import { assetEvaluations, assets, conditionAssessments, inspections, lifecycleEvents, organizations, warranties, workOrders } from "@/db/schema";
 import type { DbOrTx } from "@/server/db";
 import { type Actor, assertCan, scopeFilter } from "@/server/actor";
 import { audit } from "@/server/audit";
 import { invalid } from "@/server/errors";
 import { ageStart, todayIso } from "@/lib/dates";
 import { CONDITION_TO_GRADE, DEFAULT_ENGINE_SETTINGS, evaluate, resolveSettings, type EngineInput, type EngineResult, type EngineSettings } from "@/lib/engine";
-import { INSPECTION_TYPE } from "@/lib/domain";
+import { INSPECTION_TYPE, REPAIR_WORK_TYPES } from "@/lib/domain";
 import { diffRecords } from "@/lib/diff";
 
 const RETIRED_STATUS = new Set(["disposed", "decommissioned", "lost"]);
@@ -35,6 +35,11 @@ async function buildInputs(db: DbOrTx, ids: string[], today: string) {
     .from(inspections)
     .where(and(inArray(inspections.assetId, ids), isNull(inspections.voidedAt)))
     .orderBy(asc(inspections.inspectedOn), asc(inspections.createdAt));
+  // Verified repair-type work orders are the repair spend the cost rules look at.
+  const repairs = await db
+    .select({ assetId: workOrders.assetId, date: workOrders.completedOn, amount: workOrders.totalCost })
+    .from(workOrders)
+    .where(and(inArray(workOrders.assetId, ids), eq(workOrders.status, "closed"), inArray(workOrders.workType, [...REPAIR_WORK_TYPES])));
 
   const out = new Map<string, { input: EngineInput; orgId: string }>();
   for (const a of rows) {
@@ -63,8 +68,7 @@ async function buildInputs(db: DbOrTx, ids: string[], today: string) {
         replacementCost: a.replacementCost ?? a.purchaseCost,
         ppmDates: ev.filter((e) => e.type === "ppm_completed").map((e) => e.date),
         breakdownDates: ev.filter((e) => e.type === "breakdown_reported").map((e) => e.date),
-        // Repair spend arrives with service records in Phase 3; until then the cost rules stay quiet.
-        repairCosts: [],
+        repairCosts: repairs.filter((r) => r.assetId === a.id && r.date && r.amount).map((r) => ({ date: r.date!, amount: r.amount! })),
         warrantyEnd: a.warrantyExpiryDate,
         lastInspection: last ? { date: last.inspectedOn, result: last.result } : null,
         overdueInspections: overdue,

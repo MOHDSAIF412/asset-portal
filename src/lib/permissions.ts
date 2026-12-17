@@ -120,8 +120,9 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
     allLocationsDefault: false,
     permissions: [
       ...grant(["assets", "lifecycle", "locations", "categories"], ["view"]),
-      ...grant(["lifecycle", "service_records", "inspections", "condition"], ["create"]),
+      ...grant(["lifecycle", "service_records", "inspections", "condition", "maintenance"], ["create"]),
       ...grant(["service_records", "inspections", "condition", "ppm", "maintenance"], ["view"]),
+      ...grant(["maintenance"], ["edit"]),
       ...grant(["documents"], ["view", "create"]),
       ...grant(["warranty"], ["view"]),
     ],
@@ -133,7 +134,7 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
     allLocationsDefault: true,
     permissions: [
       ...grant(["dashboard", "assets", "lifecycle", "locations", "categories", "maintenance", "service_records", "contractors"], ["view"]),
-      ...grant(["service_records"], ["create"]),
+      ...grant(["service_records", "maintenance"], ["create"]),
     ],
   },
   {
@@ -145,6 +146,7 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
       ...grant(["assets", "lifecycle", "locations"], ["view"]),
       ...grant(["service_records", "ppm", "inspections"], ["view", "create"]),
       ...grant(["documents"], ["view", "create"]),
+      ...grant(["maintenance"], ["view", "edit"]),
     ],
   },
   {
@@ -163,6 +165,11 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
 export const ROLE_UPGRADES: { level: number; role: string; permissions: Permission[] }[] = [
   { level: 1, role: "technician", permissions: [...grant(["documents"], ["view", "create"]), ...grant(["warranty"], ["view"])] },
   { level: 1, role: "contractor", permissions: grant(["documents"], ["view", "create"]) },
+  // Phase 3: work orders. Technicians raise and work them, contractors work the ones given to their company,
+  // the helpdesk raises them.
+  { level: 2, role: "technician", permissions: grant(["maintenance"], ["create", "edit"]) },
+  { level: 2, role: "contractor", permissions: grant(["maintenance"], ["view", "edit"]) },
+  { level: 2, role: "helpdesk", permissions: grant(["maintenance"], ["create"]) },
 ];
 
 export function isPermission(p: string): p is Permission {

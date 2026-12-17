@@ -3,8 +3,9 @@
 Enterprise asset management and asset lifecycle portal for Facilities Management operations.
 Next.js 16 + TypeScript, PostgreSQL 16, Drizzle ORM with versioned SQL migrations.
 
-**Status: Phase 1 (Foundation) complete.** See [docs/PHASES.md](docs/PHASES.md) for the plan and
-[docs/PHASE1-ACCEPTANCE.md](docs/PHASE1-ACCEPTANCE.md) for the acceptance criteria and how they're tested.
+**Status: Phases 1–3 complete (foundation, lifecycle engine, maintenance).** See [docs/PHASES.md](docs/PHASES.md) for the plan and
+[docs/PHASE1-ACCEPTANCE.md](docs/PHASE1-ACCEPTANCE.md), [docs/PHASE2-ACCEPTANCE.md](docs/PHASE2-ACCEPTANCE.md) and
+[docs/PHASE3-ACCEPTANCE.md](docs/PHASE3-ACCEPTANCE.md) for the acceptance criteria and how they're tested.
 
 ## Run it with Docker Compose
 
@@ -94,10 +95,28 @@ Key rules enforced in the **database**, not just the app:
 - Location codes are unique among siblings.
 - Condition assessments and inspections are append-only; the only allowed change is a one-time void stamp.
 - Documents, warranties and warranty claims cannot be deleted (archive instead).
+- Work orders cannot be deleted, and cannot be changed at all once closed or cancelled (corrections are
+  added as notes). The work-order update log is append-only.
+- A PPM schedule can only exist on a maintainable asset, and schedules and contractors cannot be deleted.
+- A PPM visit can only raise one work order (unique schedule + due date), so generation is safe to repeat.
 
 Phase 2 pages: Lifecycle & Replacement, Inspections Due, Warranties, Lifecycle Settings, and the
 Condition / Inspections / Documents & photos / Warranty tabs on each asset. The engine lives in
 `src/lib/engine.ts` (pure function) and results are stored in `asset_evaluations`.
+
+Phase 3 pages: Work Orders (raise, assign, start, hold, complete with costs and photos, verify, send
+back, cancel), PPM Schedules, Approvals, Contractors, Notifications (bell in the header), Maintenance
+Settings, and a Maintenance tab on each asset (schedules, work orders, "Record past service" for history
+from another CAFM). Closing a work order writes the asset's lifecycle event, advances its PPM schedule
+and feeds the engine (PPM compliance, breakdowns, repair cost).
+
+- **PPM generation**: work orders are raised `lead days` before each due date. This runs the first time
+  anyone opens a maintenance page each day, or from cron with `npm run jobs:ppm` (safe to repeat).
+- **Contractor staff**: give the user the Contractor role *and* pick their company under "Works for
+  contractor". They then see only work orders given to their company or to them, on sites the company
+  covers, and cannot raise, cancel or verify work.
+- **Verification**: whoever completed a job cannot verify it (four-eyes) unless "Allow self-verification"
+  is switched on in Maintenance Settings.
 
 ## Security model
 

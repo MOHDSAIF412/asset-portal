@@ -3,13 +3,26 @@ import { requireActor } from "@/server/request";
 import { logoutAction } from "@/app/actions/auth";
 import { NavLink } from "@/components/nav-link";
 import type { Permission } from "@/lib/permissions";
+import type { Actor } from "@/server/actor";
+import { db } from "@/server/db";
+import { unreadCount } from "@/server/services/notifications";
+import { canSeeApprovals } from "@/server/services/approvals";
 
-const NAV: { section: string; items: { href: string; label: string; perm: Permission }[] }[] = [
+const NAV: { section: string; items: { href: string; label: string; perm: Permission; show?: (a: Actor) => boolean }[] }[] = [
   { section: "Operations", items: [
     { href: "/", label: "Dashboard", perm: "dashboard:view" },
     { href: "/assets", label: "Asset Register", perm: "assets:view" },
     { href: "/assets/import", label: "Import & Export", perm: "import_export:view" },
   ],
+  },
+  {
+    section: "Maintenance",
+    items: [
+      { href: "/work-orders", label: "Work Orders", perm: "maintenance:view" },
+      { href: "/ppm", label: "PPM Schedules", perm: "ppm:view" },
+      { href: "/approvals", label: "Approvals", perm: "maintenance:view", show: canSeeApprovals },
+      { href: "/contractors", label: "Contractors", perm: "contractors:view" },
+    ],
   },
   {
     section: "Lifecycle",
@@ -27,12 +40,14 @@ const NAV: { section: string; items: { href: string; label: string; perm: Permis
     { href: "/admin/roles", label: "Roles & Permissions", perm: "users:view" },
     { href: "/admin/audit", label: "Audit Log", perm: "audit:view" },
     { href: "/admin/lifecycle", label: "Lifecycle Settings", perm: "settings:manage" },
+    { href: "/admin/maintenance", label: "Maintenance Settings", perm: "settings:manage" },
   ] },
 ];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await requireActor(undefined, { allowPasswordChange: true });
-  const nav = NAV.map((s) => ({ ...s, items: s.items.filter((i) => actor.permissions.has(i.perm)) })).filter((s) => s.items.length);
+  const nav = NAV.map((s) => ({ ...s, items: s.items.filter((i) => (i.show ? i.show(actor) : actor.permissions.has(i.perm))) })).filter((s) => s.items.length);
+  const unread = await unreadCount(db, actor);
   const sidebar = (
     <nav className="space-y-5 p-3" aria-label="Main">
       {nav.map((s) => (
@@ -70,7 +85,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <input id="q" name="q" placeholder="Search asset code, name, serial, tag…" className="w-full max-w-md rounded-md border border-line bg-canvas px-3 py-1.5 text-sm focus:border-brand-500 focus:bg-white focus:outline-none" />
             </form>
           )}
-          <details className="relative ml-auto">
+          <Link href="/notifications" className="relative ml-auto rounded-md p-1.5 text-slate-600 hover:bg-slate-100" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}>
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+              <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" strokeLinecap="round" />
+            </svg>
+            {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">{unread > 99 ? "99+" : unread}</span>}
+          </Link>
+          <details className="relative">
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1 hover:bg-slate-100">
               <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-200 text-xs font-semibold">{actor.fullName.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()}</span>
               <span className="hidden text-sm sm:block">{actor.fullName}</span>

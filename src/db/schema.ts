@@ -100,7 +100,23 @@ export const environmentEnum = pgEnum("asset_environment", ["indoor", "outdoor",
 export const assessmentMethodEnum = pgEnum("assessment_method", ["visual", "survey", "test", "specialist"]);
 export const inspectionTypeEnum = pgEnum("inspection_type", ["statutory", "third_party", "insurance", "routine", "warranty", "commissioning"]);
 export const inspectionResultEnum = pgEnum("inspection_result", ["pass", "pass_with_observations", "fail"]);
-export const documentKindEnum = pgEnum("document_kind", ["photo", "manual", "warranty", "certificate", "drawing", "report", "datasheet", "invoice", "other"]);
+export const documentKindEnum = pgEnum("document_kind", ["photo", "manual", "warranty", "certificate", "drawing", "report", "datasheet", "invoice", "other", "before_photo", "after_photo"]);
+export const workTypeEnum = pgEnum("work_type", [
+  "planned",
+  "preventive",
+  "corrective",
+  "reactive",
+  "breakdown",
+  "condition_based",
+  "statutory",
+  "inspection_visit",
+  "emergency",
+  "refurbishment",
+  "component_replacement",
+]);
+export const workPriorityEnum = pgEnum("work_priority", ["emergency", "high", "medium", "low"]);
+/** open → in_progress ⇄ on_hold → completed (awaiting verification) → closed. cancelled from any open state. */
+export const workStatusEnum = pgEnum("work_status", ["open", "in_progress", "on_hold", "completed", "closed", "cancelled"]);
 export const warrantyClaimStatusEnum = pgEnum("warranty_claim_status", ["open", "accepted", "rejected", "closed"]);
 
 const timestamps = {
@@ -123,6 +139,12 @@ export const organizations = pgTable("organizations", {
   engineSettings: jsonb("engine_settings").$type<Record<string, unknown>>().notNull().default({}),
   /** Highest ROLE_UPGRADES level applied to this organisation's system roles. */
   roleUpgradeLevel: integer("role_upgrade_level").notNull().default(0),
+  woPrefix: varchar("wo_prefix", { length: 10 }).notNull().default("WO"),
+  nextWoSeq: integer("next_wo_seq").notNull().default(1),
+  /** Maintenance options (self-verification, PPM lead days). Missing keys fall back to defaults. */
+  maintenanceSettings: jsonb("maintenance_settings").$type<Record<string, unknown>>().notNull().default({}),
+  /** Last day due PPM work orders were generated for this organisation. */
+  ppmGeneratedOn: date("ppm_generated_on"),
   ...timestamps,
 });
 
@@ -240,6 +262,8 @@ export const users = pgTable(
     failedLoginCount: integer("failed_login_count").notNull().default(0),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
     mustChangePassword: boolean("must_change_password").notNull().default(false),
+    /** Set for people who work for a contractor: they only see that contractor's work orders. */
+    contractorId: uuid("contractor_id").references((): AnyPgColumn => contractors.id),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     ...timestamps,
   },
@@ -568,6 +592,7 @@ export const documents = pgTable(
     storageKey: text("storage_key").notNull().unique(),
     inspectionId: uuid("inspection_id").references(() => inspections.id),
     warrantyId: uuid("warranty_id").references((): AnyPgColumn => warranties.id),
+    workOrderId: uuid("work_order_id").references((): AnyPgColumn => workOrders.id),
     uploadedBy: uuid("uploaded_by").notNull().references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
@@ -630,4 +655,168 @@ export const assetEvaluations = pgTable(
     computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("asset_evaluations_org_idx").on(t.orgId, t.recommendation), index("asset_evaluations_risk_idx").on(t.orgId, t.risk)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Phase 3: contractors, PPM schedules, work orders, notifications     */
+/* ------------------------------------------------------------------ */
+
+export const contractors = pgTable(
+  "contractors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    code: varchar("code", { length: 20 }).notNull(),
+    name: text("name").notNull(),
+    trades: text("trades"),
+    contactName: text("contact_name"),
+    phone: varchar("phone", { length: 40 }),
+    email: varchar("email", { length: 254 }),
+    tradeLicenceNo: varchar("trade_licence_no", { length: 60 }),
+    tradeLicenceExpiry: date("trade_licence_expiry"),
+    insuranceExpiry: date("insurance_expiry"),
+    notes: text("notes"),
+    active: boolean("active").notNull().default(true),
+    createdBy: uuid("created_by").references((): AnyPgColumn => users.id),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("contractors_org_code_uq").on(t.orgId, sql`lower(${t.code})`)],
+);
+
+/** Sites a contractor is engaged on. Work orders for assets elsewhere can't be given to them. */
+export const contractorSites = pgTable(
+  "contractor_sites",
+  {
+    contractorId: uuid("contractor_id").notNull().references(() => contractors.id),
+    locationId: uuid("location_id").notNull().references(() => locationNodes.id),
+  },
+  (t) => [primaryKey({ columns: [t.contractorId, t.locationId] })],
+);
+
+export const ppmSchedules = pgTable(
+  "ppm_schedules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    assetId: uuid("asset_id").notNull().references(() => assets.id),
+    title: text("title").notNull(),
+    workType: workTypeEnum("work_type").notNull().default("preventive"),
+    frequency: varchar("frequency", { length: 40 }).notNull(),
+    nextDueOn: date("next_due_on").notNull(),
+    /** Work orders are raised this many days before the due date. */
+    leadDays: integer("lead_days").notNull().default(7),
+    contractorId: uuid("contractor_id").references(() => contractors.id),
+    assigneeId: uuid("assignee_id").references(() => users.id),
+    tasks: text("tasks"),
+    estimatedHours: numeric("estimated_hours", { precision: 8, scale: 2, mode: "number" }),
+    active: boolean("active").notNull().default(true),
+    pausedReason: text("paused_reason"),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedBy: uuid("archived_by").references(() => users.id),
+    ...timestamps,
+  },
+  (t) => [
+    index("ppm_schedules_asset_idx").on(t.assetId),
+    index("ppm_schedules_due_idx").on(t.orgId, t.nextDueOn),
+    check("ppm_lead_days", sql`${t.leadDays} BETWEEN 0 AND 90`),
+    check("ppm_planned_type", sql`${t.workType} IN ('planned','preventive','statutory','condition_based','inspection_visit')`),
+  ],
+);
+
+export const workOrders = pgTable(
+  "work_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    woNumber: varchar("wo_number", { length: 30 }).notNull(),
+    assetId: uuid("asset_id").notNull().references(() => assets.id),
+    workType: workTypeEnum("work_type").notNull(),
+    priority: workPriorityEnum("priority").notNull().default("medium"),
+    status: workStatusEnum("status").notNull().default("open"),
+    title: text("title").notNull(),
+    problem: text("problem"),
+    reportedOn: date("reported_on").notNull(),
+    reportedBy: text("reported_by"),
+    /** Null when raised by the PPM scheduler. */
+    raisedBy: uuid("raised_by").references(() => users.id),
+    /** Reference in another system (e.g. the CAFM work order number) for records entered after the fact. */
+    externalRef: varchar("external_ref", { length: 60 }),
+    scheduledFor: date("scheduled_for"),
+    dueBy: date("due_by"),
+    ppmScheduleId: uuid("ppm_schedule_id").references(() => ppmSchedules.id),
+    contractorId: uuid("contractor_id").references(() => contractors.id),
+    assigneeId: uuid("assignee_id").references(() => users.id),
+    attendedOn: date("attended_on"),
+    completedOn: date("completed_on"),
+    completedBy: uuid("completed_by").references(() => users.id),
+    technician: text("technician"),
+    workPerformed: text("work_performed"),
+    rootCause: text("root_cause"),
+    actionTaken: text("action_taken"),
+    recommendations: text("recommendations"),
+    materials: text("materials"),
+    partsReplaced: text("parts_replaced"),
+    labourHours: numeric("labour_hours", { precision: 8, scale: 2, mode: "number" }),
+    labourCost: money("labour_cost"),
+    partsCost: money("parts_cost"),
+    contractorCost: money("contractor_cost"),
+    totalCost: numeric("total_cost", { precision: 14, scale: 2, mode: "number" }).generatedAlwaysAs(
+      sql`coalesce(labour_cost, 0) + coalesce(parts_cost, 0) + coalesce(contractor_cost, 0)`,
+    ),
+    currency: varchar("currency", { length: 3 }).notNull().default("AED"),
+    downtimeHours: numeric("downtime_hours", { precision: 10, scale: 2, mode: "number" }),
+    nextServiceOn: date("next_service_on"),
+    holdReason: text("hold_reason"),
+    verifiedBy: uuid("verified_by").references(() => users.id),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    verificationNotes: text("verification_notes"),
+    cancelledReason: text("cancelled_reason"),
+    /** Entered after the fact from paper or another system, not worked through the portal. */
+    isHistorical: boolean("is_historical").notNull().default(false),
+    version: integer("version").notNull().default(1),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("work_orders_org_number_uq").on(t.orgId, t.woNumber),
+    uniqueIndex("work_orders_ppm_due_uq").on(t.ppmScheduleId, t.dueBy).where(sql`${t.ppmScheduleId} IS NOT NULL`),
+    index("work_orders_asset_idx").on(t.assetId, t.reportedOn),
+    index("work_orders_status_idx").on(t.orgId, t.status),
+    index("work_orders_contractor_idx").on(t.contractorId),
+    check("wo_costs_positive", sql`coalesce(${t.labourCost},0) >= 0 AND coalesce(${t.partsCost},0) >= 0 AND coalesce(${t.contractorCost},0) >= 0 AND coalesce(${t.labourHours},0) >= 0 AND coalesce(${t.downtimeHours},0) >= 0`),
+    check("wo_completed_after_reported", sql`${t.completedOn} IS NULL OR ${t.completedOn} >= ${t.reportedOn}`),
+    check("wo_closed_is_verified", sql`${t.status} <> 'closed' OR (${t.completedOn} IS NOT NULL AND ${t.verifiedAt} IS NOT NULL)`),
+  ],
+);
+
+/** Every change to a work order, in order. Append-only (database trigger). */
+export const workOrderUpdates = pgTable(
+  "work_order_updates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workOrderId: uuid("work_order_id").notNull().references(() => workOrders.id),
+    kind: varchar("kind", { length: 20 }).notNull(),
+    fromStatus: workStatusEnum("from_status"),
+    toStatus: workStatusEnum("to_status"),
+    note: text("note"),
+    by: uuid("by").references(() => users.id),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("work_order_updates_wo_idx").on(t.workOrderId, t.at)],
+);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    kind: varchar("kind", { length: 40 }).notNull(),
+    title: text("title").notNull(),
+    body: text("body"),
+    link: text("link"),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt)],
 );

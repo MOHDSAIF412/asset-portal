@@ -28,6 +28,12 @@ import {
   VoidButton,
   WarrantyDialog,
 } from "@/components/lifecycle-forms";
+import { listWorkOrders } from "@/server/services/work-orders";
+import { listSchedules, scheduleDefaults } from "@/server/services/ppm";
+import { contractorOptions } from "@/server/services/contractors";
+import { assigneeOptions } from "@/server/services/work-orders";
+import { PriorityBadge, WorkStatusBadge, workTypeLabel } from "@/components/status";
+import { ArchiveScheduleButton, PastServiceDialog, PauseScheduleButton, ResumeScheduleButton, ScheduleDialog } from "@/components/maintenance-forms";
 
 export const metadata = { title: "Asset" };
 
@@ -38,6 +44,7 @@ const TABS = [
   ["inspections", "Inspections", "inspections:view"],
   ["documents", "Documents & photos", "documents:view"],
   ["warranty", "Warranty", "warranty:view"],
+  ["maintenance", "Maintenance", "maintenance:view"],
   ["lifecycle", "Lifecycle timeline", "assets:view"],
   ["history", "Audit history", "assets:view"],
 ] as const;
@@ -70,6 +77,15 @@ export default async function AssetProfile({ params, searchParams }: { params: P
   const assessments = tab === "condition" ? await listAssessments(db, actor, a.id) : [];
   const insp = tab === "inspections" || tab === "documents" ? (actor.permissions.has("inspections:view") ? await listInspections(db, actor, a.id) : []) : [];
   const docs = tab === "documents" ? await listDocuments(db, actor, a.id) : [];
+  const showMaint = tab === "maintenance" || tab === "overview";
+  const schedules = showMaint && actor.permissions.has("ppm:view") ? await listSchedules(db, actor, { assetId: a.id, due: "all" }) : [];
+  const wos = tab === "maintenance" && actor.permissions.has("maintenance:view") ? await listWorkOrders(db, actor, { assetId: a.id, status: "all", pageSize: 100 }) : null;
+  const lastWo = tab === "overview" && actor.permissions.has("maintenance:view") ? (await listWorkOrders(db, actor, { assetId: a.id, status: "closed", pageSize: 1 })).rows[0] ?? null : null;
+  const maintCanEdit = tab === "maintenance" && can("ppm:edit");
+  const [contractorOpts, people, defaults] = tab === "maintenance" && (maintCanEdit || can("service_records:create"))
+    ? await Promise.all([contractorOptions(db, actor), maintCanEdit ? assigneeOptions(db, actor, a.id) : Promise.resolve([]), scheduleDefaults(db, actor)])
+    : [[], [], { leadDays: 7 }];
+  const nextPpm = schedules.filter((x) => x.s.active).sort((x, y) => x.s.nextDueOn.localeCompare(y.s.nextDueOn))[0] ?? null;
   const wars = tab === "warranty" || tab === "documents" ? (actor.permissions.has("warranty:view") ? await listWarranties(db, actor, a.id) : []) : [];
 
   return (
@@ -177,10 +193,15 @@ export default async function AssetProfile({ params, searchParams }: { params: P
                 [p.derived.replacement.source === "calculated" ? "Design life ends" : "Planned replacement (set manually)", p.derived.replacement.date ? formatDate(p.derived.replacement.date) : "Unknown"],
                 ["Warranty", <Badge key="w" tone={w[1]}>{w[0]}</Badge>],
                 ["Warranty expiry", a.warrantyExpiryDate ? formatDate(a.warrantyExpiryDate) : null],
-                ["Last maintenance recorded", lastOf("ppm_completed", "repair_completed", "component_replaced", "refurbished") ? formatDate(lastOf("ppm_completed", "repair_completed", "component_replaced", "refurbished")) : "None recorded"],
+                ["Last maintenance recorded", (() => {
+                  const ev = lastOf("ppm_completed", "repair_completed", "component_replaced", "refurbished");
+                  const wo = lastWo?.wo.completedOn ?? null;
+                  const d = [ev, wo].filter(Boolean).sort().pop();
+                  return d ? formatDate(d) : "None recorded";
+                })()],
                 ["Last condition assessment", lastOf("condition_assessed") ? formatDate(lastOf("condition_assessed")) : "None recorded"],
                 ["Last inspection", lastOf("inspection_recorded") ? formatDate(lastOf("inspection_recorded")) : "None recorded"],
-                ["Next PPM", a.maintenanceClass === "non_maintainable" ? "Not applicable" : "Not scheduled yet (PPM scheduling is Phase 3)"],
+                ["Next PPM", a.maintenanceClass === "non_maintainable" ? "Not applicable" : nextPpm ? `${formatDate(nextPpm.s.nextDueOn)} (${nextPpm.s.title})` : actor.permissions.has("ppm:view") ? "No active PPM schedule" : null],
                 ["Maintenance strategy", label(MAINTENANCE_STRATEGY, a.maintenanceStrategy)],
               ]}
             />
@@ -220,7 +241,6 @@ export default async function AssetProfile({ params, searchParams }: { params: P
               </div>
             )}
           </Card>
-          <p className="text-xs text-muted lg:col-span-3">PPM schedules, work orders and service records get their own sections in Phase 3. Until then, record them as lifecycle events.</p>
         </div>
       )}
 
@@ -440,6 +460,90 @@ export default async function AssetProfile({ params, searchParams }: { params: P
               </Card>
             </div>
           )}
+        </div>
+      )}
+
+      {tab === "maintenance" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap justify-end gap-2">
+            {can("service_records:create") && <PastServiceDialog assetId={a.id} contractors={contractorOpts} today={today} maintainable={a.maintenanceClass === "maintainable"} />}
+            {can("maintenance:create") && <LinkButton variant="primary" href={`/work-orders/new?asset=${a.id}`}>Raise work order</LinkButton>}
+          </div>
+          {actor.permissions.has("ppm:view") && (
+            <Card
+              title="PPM schedules"
+              pad={false}
+              actions={maintCanEdit && a.maintenanceClass === "maintainable" ? <ScheduleDialog assetId={a.id} contractors={contractorOpts} people={people} leadDays={defaults.leadDays} today={today} /> : undefined}
+            >
+              {a.maintenanceClass !== "maintainable" ? (
+                <p className="p-4 text-sm text-muted">This asset is non-maintainable, so it gets no planned maintenance. Breakdowns and inspections can still be recorded as work orders.</p>
+              ) : schedules.length === 0 ? (
+                <p className="p-4 text-sm text-muted">No PPM schedule yet.{maintCanEdit ? " Add one to have work orders raised automatically before each due date." : ""}</p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {schedules.map((r) => (
+                    <li key={r.s.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium">
+                          {r.s.title} {!r.s.active && <Badge tone="gray">Paused</Badge>} {r.overdue && <Badge tone="red">Overdue</Badge>}
+                        </p>
+                        <p className="text-xs text-muted">
+                          {r.s.frequency} · {workTypeLabel(r.s.workType)} · next due {formatDate(r.s.nextDueOn)} · {r.contractorName ?? "In-house"}
+                        </p>
+                        {!r.s.active && r.s.pausedReason && <p className="text-xs text-amber-800">{r.s.pausedReason}</p>}
+                        {r.openWorkOrder && (
+                          <Link href={`/work-orders/${r.openWorkOrder.id}`} className="mt-1 inline-flex items-center gap-2 text-xs text-brand-600 hover:underline">
+                            <span className="font-mono">{r.openWorkOrder.woNumber}</span> <WorkStatusBadge v={r.openWorkOrder.status} />
+                          </Link>
+                        )}
+                      </div>
+                      {maintCanEdit && (
+                        <div className="flex items-center gap-1">
+                          <ScheduleDialog
+                            assetId={a.id}
+                            schedule={{ id: r.s.id, title: r.s.title, workType: r.s.workType, frequency: r.s.frequency, nextDueOn: r.s.nextDueOn, leadDays: r.s.leadDays, contractorId: r.s.contractorId, assigneeId: r.s.assigneeId, tasks: r.s.tasks, estimatedHours: r.s.estimatedHours }}
+                            contractors={contractorOpts}
+                            people={people}
+                            leadDays={defaults.leadDays}
+                            today={today}
+                          />
+                          {r.s.active ? <PauseScheduleButton id={r.s.id} assetId={a.id} /> : <ResumeScheduleButton id={r.s.id} assetId={a.id} />}
+                          <ArchiveScheduleButton id={r.s.id} assetId={a.id} />
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
+          <Card title="Work orders and service history" pad={false} actions={wos && wos.total > wos.rows.length ? <Link href={`/work-orders?assetId=${a.id}&status=all`} className="text-sm text-brand-600 hover:underline">All {wos.total}</Link> : undefined}>
+            {!wos || wos.rows.length === 0 ? (
+              <p className="p-4 text-sm text-muted">No work orders or service records for this asset yet.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {wos.rows.map((r) => (
+                  <li key={r.wo.id}>
+                    <Link href={`/work-orders/${r.wo.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm hover:bg-slate-50">
+                      <span className="font-mono text-xs text-brand-600">{r.wo.woNumber}</span>
+                      <span className="min-w-0 flex-1 font-medium">{r.wo.title}</span>
+                      <span className="text-xs text-muted">{workTypeLabel(r.wo.workType)}</span>
+                      <PriorityBadge v={r.wo.priority} />
+                      <WorkStatusBadge v={r.wo.status} />
+                      {r.overdue && <Badge tone="red">Overdue</Badge>}
+                      <span className="w-full text-xs text-muted">
+                        Reported {formatDate(r.wo.reportedOn)}
+                        {r.wo.completedOn && ` · completed ${formatDate(r.wo.completedOn)}`}
+                        {r.wo.isHistorical && " · past record"}
+                        {Number(r.wo.totalCost) > 0 && ` · ${money(Number(r.wo.totalCost), r.wo.currency)}`}
+                        {r.contractorName && ` · ${r.contractorName}`}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
         </div>
       )}
 
