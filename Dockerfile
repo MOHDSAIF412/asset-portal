@@ -22,6 +22,8 @@ COPY package.json next.config.ts tsconfig.json drizzle.config.ts ./
 COPY drizzle ./drizzle
 COPY scripts ./scripts
 COPY src ./src
+# Uploaded documents and photos (STORAGE_DRIVER=local). Mount a volume here so files survive rebuilds.
+RUN mkdir -p /app/data/uploads && chown -R app:app /app/data
 USER app
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

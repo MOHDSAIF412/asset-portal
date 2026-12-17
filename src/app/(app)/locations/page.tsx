@@ -3,7 +3,7 @@ import { db } from "@/server/db";
 import { requireActor } from "@/server/request";
 import { listLevels, listNodes } from "@/server/services/locations";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
-import { AddNodeDialog, EditNodeDialog, LevelDialog } from "@/components/location-dialogs";
+import { AddNodeDialog, EditNodeDialog, LevelDialog, LocationImportForm } from "@/components/location-dialogs";
 
 export const metadata = { title: "Locations" };
 
@@ -64,6 +64,14 @@ export default async function LocationsPage({ searchParams }: { searchParams: Pr
           </ol>
           <p className="mt-3 text-xs text-muted">New levels are added at the bottom. Locations can skip levels, but a child is always at a deeper level than its parent.</p>
         </Card>
+        {can("locations:create") && (
+          <Card title="Import from Excel" className="xl:col-start-2">
+            <p className="mb-3 text-sm text-muted">
+              Load a whole site at once: one row per room, with a code and name column for each level. <a className="text-brand-600 hover:underline" href="/api/locations/template">Download the template</a>.
+            </p>
+            <LocationImportForm />
+          </Card>
+        )}
       </div>
     </>
   );

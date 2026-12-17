@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { locationLevels, organizations, rolePermissions, roles, userRoles, users } from "@/db/schema";
 import type { DbOrTx } from "@/server/db";
-import { SYSTEM_ROLES } from "@/lib/permissions";
+import { ROLE_UPGRADES, SYSTEM_ROLES } from "@/lib/permissions";
 import { DEFAULT_LEVELS } from "./services/locations";
 import { hashPassword, passwordProblem } from "./auth/password";
 import { audit } from "./audit";
@@ -18,6 +18,20 @@ export async function ensureOrganization(db: DbOrTx, opts: { code: string; name:
     if (existing.some((r) => r.code === t.code)) continue;
     const [r] = await db.insert(roles).values({ orgId: org.id, code: t.code, name: t.name, description: t.description, isSystem: true }).returning();
     await db.insert(rolePermissions).values(t.permissions.map((p) => ({ roleId: r.id, module: p.split(":")[0], action: p.split(":")[1] })));
+  }
+  // Roles created just now already have everything; older organisations get later additions once.
+  const target = Math.max(0, ...ROLE_UPGRADES.map((u) => u.level));
+  if (org.roleUpgradeLevel < target) {
+    const all = await db.select().from(roles).where(and(eq(roles.orgId, org.id), eq(roles.isSystem, true)));
+    for (const u of ROLE_UPGRADES.filter((x) => x.level > org.roleUpgradeLevel)) {
+      const r = all.find((x) => x.code === u.role && existing.some((e) => e.id === x.id));
+      if (!r) continue;
+      await db
+        .insert(rolePermissions)
+        .values(u.permissions.map((p) => ({ roleId: r.id, module: p.split(":")[0], action: p.split(":")[1] })))
+        .onConflictDoNothing();
+    }
+    [org] = await db.update(organizations).set({ roleUpgradeLevel: target }).where(eq(organizations.id, org.id)).returning();
   }
   return org;
 }

@@ -3,6 +3,9 @@ import { redirect } from "next/navigation";
 import { db } from "@/server/db";
 import { requireActor } from "@/server/request";
 import { registerSummary } from "@/server/services/dashboard";
+import { portfolioSummary } from "@/server/services/lifecycle";
+import { dueInspections } from "@/server/services/inspections";
+import { HealthPill } from "@/components/health";
 import { Alert, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { CONDITION, CRITICALITY, OPERATIONAL_STATUS, LIFECYCLE_STAGE } from "@/lib/domain";
 
@@ -48,6 +51,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const actor = await requireActor();
   if (!actor.permissions.has("dashboard:view")) redirect(actor.permissions.has("assets:view") ? "/assets" : "/forbidden");
   const s = await registerSummary(db, actor);
+  const life = actor.permissions.has("lifecycle:view") ? await portfolioSummary(db, actor) : null;
+  const due = actor.permissions.has("inspections:view") ? await dueInspections(db, actor, { days: 30 }) : null;
   const sp = await searchParams;
   const t = s.totals.total;
   const fromMap = (m: Record<string, number>, labels: Record<string, string>) => Object.entries(labels).map(([key, label]) => ({ key, label, n: m[key] ?? 0 })).filter((r) => r.n > 0);
@@ -77,6 +82,21 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <Kpi label="Warranty ending ≤ 90 days" value={s.totals.warrantyExpiring} href="/assets?warranty=expiring" />
             <Kpi label="Critical equipment" href="/assets?criticalEquipment=yes" note="Flagged on the asset" value={s.totals.criticalEquip} />
           </div>
+          {life && (
+            <Card title="Lifecycle" actions={<Link href="/lifecycle" className="text-sm text-brand-600 hover:underline">Open lifecycle view</Link>}>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                <div className="flex items-center gap-3 rounded-lg border border-line p-3">
+                  <HealthPill h={life.averageHealth} size="lg" />
+                  <p className="text-xs text-muted">Average health of {life.scored} scored assets</p>
+                </div>
+                <Kpi label="Replace now" value={life.byRecommendation.replace ?? 0} href="/assets?recommendation=replace&sort=risk&dir=desc" />
+                <Kpi label="Plan replacement" value={life.byRecommendation.plan ?? 0} href="/assets?recommendation=plan&sort=risk&dir=desc" />
+                <Kpi label="Replace in next 3 years" value={life.horizon.slice(0, 3).reduce((a, h) => a + h.count, 0)} href="/lifecycle" />
+                {due && <Kpi label="Inspections overdue" value={due.filter((d) => d.overdue).length} href="/inspections" />}
+                {due && <Kpi label="Inspections due ≤ 30 days" value={due.filter((d) => !d.overdue).length} href="/inspections?days=30" />}
+              </div>
+            </Card>
+          )}
           <div className="grid gap-5 lg:grid-cols-3">
             <Card title="Operational status">
               <Bars rows={fromMap(s.byStatus, OPERATIONAL_STATUS)} total={t} hrefFor={(k) => `/assets?operationalStatus=${k}`} />
@@ -104,7 +124,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <li><Link href="/assets?missing=serial" className="hover:text-brand-600"><span className="font-semibold tabular-nums">{s.totals.noSerial}</span> <span className="text-muted">maintainable without a serial number</span></Link></li>
               <li><Link href="/assets?missing=manufacturer" className="hover:text-brand-600"><span className="font-semibold tabular-nums">{s.totals.noMake}</span> <span className="text-muted">without a manufacturer</span></Link></li>
             </ul>
-            <p className="mt-3 text-xs text-muted">PPM due/overdue, maintenance cost, downtime and replacement forecast appear once maintenance records and the lifecycle engine arrive (Phases 2–4).</p>
+            <p className="mt-3 text-xs text-muted">PPM due/overdue, maintenance cost and downtime appear once maintenance records arrive (Phase 3).</p>
           </Card>
         </div>
       )}

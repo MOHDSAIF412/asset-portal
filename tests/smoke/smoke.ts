@@ -211,6 +211,86 @@ async function main() {
     await shot(page, "11-audit");
   });
 
+  console.log("Phase 2: lifecycle, condition, inspections, documents, warranty");
+  let chillerUrl = "";
+  await step("every asset has a health score and recommendation", async () => {
+    await page.goto(`${BASE}/assets?q=Chiller%201`);
+    await page.getByRole("link", { name: "Chiller 1" }).first().click();
+    await page.waitForURL(/\/assets\/[0-9a-f-]{36}$/);
+    chillerUrl = page.url();
+    await expectText(page, "Lifecycle assessment");
+    await expectText(page, /Replace by|Keep in service|Plan replacement|Refurbish|Repair and monitor|Replace now/);
+  });
+  await step("condition assessment updates the asset", async () => {
+    await page.goto(`${chillerUrl}?tab=condition`);
+    await page.locator("label", { hasText: "4Poor" }).click();
+    await page.fill("#notes", "Smoke: compressor noise and oil staining");
+    await page.getByRole("button", { name: "Record assessment" }).click();
+    await expectText(page, "Assessment recorded");
+    await page.goto(chillerUrl);
+    await expectText(page, "Grade 4 (Poor)");
+    await shot(page, "13-health-after-condition");
+  });
+  await step("inspection with a next due date", async () => {
+    await page.goto(`${chillerUrl}?tab=inspections`);
+    await page.selectOption("#inspectionType", "statutory");
+    await page.selectOption("#result", "pass_with_observations");
+    await page.fill("#company", "Smoke Inspections LLC");
+    await page.fill("#findings", "Minor oil weep");
+    await page.fill("#intervalMonths", "1");
+    await page.getByRole("button", { name: "Record inspection" }).click();
+    await expectText(page, "Inspection recorded");
+  });
+  await step("documents: a disguised file is refused, a real PDF uploads and downloads", async () => {
+    const dir = `${SHOTS}/files`;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${dir}/evil.pdf`, "<html><script>alert(1)</script></html>");
+    writeFileSync(`${dir}/cert.pdf`, "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+    await page.goto(`${chillerUrl}?tab=documents`);
+    await page.locator("#file").setInputFiles(`${dir}/evil.pdf`);
+    await page.getByRole("button", { name: "Upload", exact: true }).click();
+    await expectText(page, "That file type isn't accepted");
+    await page.locator("#file").setInputFiles(`${dir}/cert.pdf`);
+    await page.fill("#title", "Smoke certificate");
+    await page.getByRole("button", { name: "Upload", exact: true }).click();
+    await expectText(page, "Uploaded");
+    await page.reload();
+    const href = await page.getByRole("link", { name: "Smoke certificate" }).getAttribute("href");
+    const r = await page.request.get(`${BASE}${href}`);
+    if (r.status() !== 200 || !(r.headers()["content-type"] ?? "").startsWith("application/pdf")) throw new Error(`download ${r.status()} ${r.headers()["content-type"]}`);
+    if (r.headers()["x-content-type-options"] !== "nosniff") throw new Error("missing nosniff");
+    await shot(page, "14-documents");
+  });
+  await step("warranty record sets the asset's warranty dates", async () => {
+    await page.goto(`${chillerUrl}?tab=warranty`);
+    await page.getByRole("button", { name: "Add warranty" }).click();
+    const d = page.locator("dialog[open]");
+    await d.locator("#provider").fill("Smoke Chillers Co");
+    await d.locator("#startDate").fill("2026-01-01");
+    const end = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
+    await d.locator("#endDate").fill(end);
+    await d.getByRole("button", { name: "Save" }).click();
+    await d.waitFor({ state: "detached" }).catch(() => {});
+    await expectText(page, "Smoke Chillers Co");
+    await page.goto(chillerUrl);
+    await expectText(page, "Expires within 90 days");
+  });
+  await step("lifecycle, inspections and warranties pages render from real data", async () => {
+    await page.goto(`${BASE}/lifecycle`);
+    await expectText(page, "Replacement horizon");
+    await expectText(page, "Chiller 1");
+    await shot(page, "15-lifecycle");
+    await page.goto(`${BASE}/inspections`);
+    await expectText(page, "Chiller 1");
+    await page.goto(`${BASE}/warranties`);
+    await expectText(page, "Smoke Chillers Co");
+  });
+  await step("lifecycle settings save and re-score", async () => {
+    await page.goto(`${BASE}/admin/lifecycle`);
+    await page.getByRole("button", { name: /Save and re-score/ }).click();
+    await expectText(page, /re-scored|Saved/i);
+  });
+
   const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const p2 = await ctx2.newPage();
   p2.on("pageerror", (e) => errors.push(e.message));

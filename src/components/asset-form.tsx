@@ -7,6 +7,7 @@ import { Card, Field, btnClass, inputClass } from "./ui";
 import {
   CONDITION,
   CRITICALITY,
+  ENVIRONMENT,
   LIFECYCLE_STAGE,
   MAINTENANCE_CLASS,
   MAINTENANCE_FREQUENCY,
@@ -225,8 +226,9 @@ export function AssetForm({
             <TextInput key={k} name={k} label={l} type="date" defaultValue={v(k)} state={state} />
           ))}
           <TextInput name="usefulLifeYears" label="Expected useful life (years)" defaultValue={v("usefulLifeYears")} state={state} inputMode="decimal" hint={defaultLife ? `Blank = category default (${defaultLife} y)` : undefined} />
+          <SelectInput name="environment" label="Operating environment" defaultValue={v("environment") || "indoor"} options={opts(ENVIRONMENT)} state={state} hint="Plant rooms and roofs wear equipment faster" />
         </div>
-        <p className="mt-3 text-xs text-muted">Age is calculated from commissioning, then in-service, then installation date. Leave the replacement override blank to calculate it from useful life.</p>
+        <p className="mt-3 text-xs text-muted">Age is calculated from commissioning, then in-service, then installation date. Leave the replacement override blank to calculate it from useful life. Once the asset has warranty records, warranty dates follow the Warranty tab.</p>
       </Card>
 
       <Card title="Maintenance">
@@ -260,6 +262,7 @@ export function AssetForm({
           <TextInput name="purchaseCost" label="Purchase cost" defaultValue={v("purchaseCost")} state={state} inputMode="decimal" />
           <TextInput name="installationCost" label="Installation cost" defaultValue={v("installationCost")} state={state} inputMode="decimal" />
           <TextInput name="commissioningCost" label="Commissioning cost" defaultValue={v("commissioningCost")} state={state} inputMode="decimal" />
+          <TextInput name="replacementCost" label="Replacement cost (today)" defaultValue={v("replacementCost")} state={state} inputMode="decimal" hint="Used for repair-vs-replace and the capex horizon" />
           <SelectInput name="ownership" label="Ownership" defaultValue={v("ownership")} options={opts(OWNERSHIP)} placeholder="—" state={state} />
           <TextInput name="responsibleDepartment" label="Responsible department" defaultValue={v("responsibleDepartment")} state={state} />
           <TextInput name="responsibleTeam" label="Responsible team" defaultValue={v("responsibleTeam")} state={state} />

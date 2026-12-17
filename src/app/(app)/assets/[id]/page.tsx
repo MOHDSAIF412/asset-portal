@@ -7,17 +7,43 @@ import { AppError } from "@/server/errors";
 import { Alert, Badge, Card, DL, LinkButton, PageHeader, cx } from "@/components/ui";
 import { ClassBadge, ConditionBadge, CriticalityBadge, OpStatus, StageBadge } from "@/components/status";
 import { AddEventForm, ApproveEventButton, ArchiveButton } from "@/components/asset-actions";
-import { LIFECYCLE_EVENT, MAINTENANCE_STRATEGY, OWNERSHIP, label } from "@/lib/domain";
-import { formatAge, todayIso } from "@/lib/dates";
+import { ASSESSMENT_METHOD, DOCUMENT_KIND, ENVIRONMENT, INSPECTION_RESULT, INSPECTION_TYPE, LIFECYCLE_EVENT, MAINTENANCE_STRATEGY, OWNERSHIP, WARRANTY_CLAIM_STATUS, label } from "@/lib/domain";
+import { formatAge, formatDate, todayIso } from "@/lib/dates";
+import { CONDITION_GRADE_LABEL, RECOMMENDATION_LABEL, STAGE_LABEL } from "@/lib/engine";
+import { getEvaluation } from "@/server/services/lifecycle";
+import { listAssessments } from "@/server/services/condition";
+import { listInspections } from "@/server/services/inspections";
+import { ACCEPT_ATTR, ACCEPTED_FILES, listDocuments } from "@/server/services/documents";
+import { listWarranties } from "@/server/services/warranties";
+import { HealthPill, REC_TONE } from "@/components/health";
+import {
+  ArchiveDocumentButton,
+  ArchiveWarrantyButton,
+  AssessmentForm,
+  ClaimDialog,
+  ClaimUpdateDialog,
+  InspectionForm,
+  TakePhotoForm,
+  UploadForm,
+  VoidButton,
+  WarrantyDialog,
+} from "@/components/lifecycle-forms";
 
 export const metadata = { title: "Asset" };
 
 const TABS = [
-  ["overview", "Overview"],
-  ["details", "Details"],
-  ["lifecycle", "Lifecycle timeline"],
-  ["history", "Audit history"],
+  ["overview", "Overview", "assets:view"],
+  ["details", "Details", "assets:view"],
+  ["condition", "Condition", "condition:view"],
+  ["inspections", "Inspections", "inspections:view"],
+  ["documents", "Documents & photos", "documents:view"],
+  ["warranty", "Warranty", "warranty:view"],
+  ["lifecycle", "Lifecycle timeline", "assets:view"],
+  ["history", "Audit history", "assets:view"],
 ] as const;
+const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+const RESULT_TONE = { pass: "green", pass_with_observations: "amber", fail: "red" } as const;
+const CLAIM_TONE = { open: "blue", accepted: "green", rejected: "red", closed: "gray" } as const;
 
 const money = (v: number | null, cur: string) => (v == null ? null : `${cur} ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const dt = (d: Date) => d.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dubai" });
@@ -28,7 +54,8 @@ export default async function AssetProfile({ params, searchParams }: { params: P
   const actor = await requireActor("assets:view");
   const { id } = await params;
   const sp = await searchParams;
-  const tab = TABS.some(([k]) => k === sp.tab) ? sp.tab! : "overview";
+  const tabs = TABS.filter(([, , perm]) => actor.permissions.has(perm));
+  const tab = tabs.some(([k]) => k === sp.tab) ? sp.tab! : "overview";
   const p = await getAssetProfile(db, actor, id).catch((e) => {
     if (e instanceof AppError && e.status === 404) notFound();
     throw e;
@@ -37,6 +64,13 @@ export default async function AssetProfile({ params, searchParams }: { params: P
   const lastOf = (...types: string[]) => p.events.find((e) => types.includes(e.eventType))?.eventDate ?? null;
   const w = WARRANTY[p.derived.warranty];
   const cfLabel = (k: string) => p.fieldDefs.find((f) => f.key === k)?.label ?? k;
+  const today = todayIso();
+  const can = (perm: string) => actor.permissions.has(perm as never) && !a.archivedAt;
+  const ev = tab === "overview" && actor.permissions.has("lifecycle:view") ? await getEvaluation(db, a.id) : null;
+  const assessments = tab === "condition" ? await listAssessments(db, actor, a.id) : [];
+  const insp = tab === "inspections" || tab === "documents" ? (actor.permissions.has("inspections:view") ? await listInspections(db, actor, a.id) : []) : [];
+  const docs = tab === "documents" ? await listDocuments(db, actor, a.id) : [];
+  const wars = tab === "warranty" || tab === "documents" ? (actor.permissions.has("warranty:view") ? await listWarranties(db, actor, a.id) : []) : [];
 
   return (
     <>
@@ -79,7 +113,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
       </div>
 
       <nav className="mb-4 flex gap-1 overflow-x-auto border-b border-line" aria-label="Asset sections">
-        {TABS.map(([k, l]) => (
+        {tabs.map(([k, l]) => (
           <Link key={k} href={`/assets/${a.id}${k === "overview" ? "" : `?tab=${k}`}`} aria-current={tab === k ? "page" : undefined} className={cx("-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm", tab === k ? "border-brand-600 font-medium text-brand-700" : "border-transparent text-muted hover:text-ink")}>
             {l}
             {k === "lifecycle" && <span className="ml-1 text-xs text-muted">({p.events.length})</span>}
@@ -89,16 +123,63 @@ export default async function AssetProfile({ params, searchParams }: { params: P
 
       {tab === "overview" && (
         <div className="grid gap-4 lg:grid-cols-3">
+          {ev && (
+            <Card title="Lifecycle assessment" className="lg:col-span-3" actions={<span className="text-xs text-muted">Calculated from condition, age, PPM and breakdowns</span>}>
+              <div className="flex flex-col gap-5 md:flex-row">
+                <div className="flex shrink-0 items-center gap-4 md:w-64 md:flex-col md:items-start">
+                  <HealthPill h={ev.health} size="lg" />
+                  <div>
+                    <Badge tone={REC_TONE[ev.recommendation]}>{RECOMMENDATION_LABEL[ev.recommendation]}</Badge>
+                    <p className="mt-1 text-sm text-muted">{STAGE_LABEL[ev.stage]}</p>
+                    {ev.replacementYear && ev.recommendation !== "retired" && <p className="mt-1 text-sm">Replace by <strong>{ev.replacementYear}</strong></p>}
+                  </div>
+                </div>
+                <div className="min-w-0 flex-1 space-y-3">
+                  <ul className="space-y-1 text-sm">
+                    {ev.reasons.map((r, i) => (
+                      <li key={i} className="flex gap-2">
+                        <Badge tone={REC_TONE[r.level]}>{RECOMMENDATION_LABEL[r.level]}</Badge>
+                        <span>{r.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {ev.flags.length > 0 && (
+                    <ul className="flex flex-wrap gap-1.5">
+                      {ev.flags.map((f) => (
+                        <li key={f}>
+                          <Badge tone="amber">{f}</Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <DL
+                    items={[
+                      ["Condition", ev.conditionGrade ? `Grade ${ev.conditionGrade} (${CONDITION_GRADE_LABEL[ev.conditionGrade]})` : "Not assessed"],
+                      ["Life used", ev.lifeUsed != null ? `${Math.round(ev.lifeUsed * 100)}% of ${ev.adjustedLifeYears} years` : "Unknown"],
+                      ["Remaining life (est.)", ev.remainingLifeYears != null ? `${ev.remainingLifeYears} years` : "Unknown"],
+                      ["Environment", `${label(ENVIRONMENT, a.environment)} (×${ev.environmentFactor})`],
+                      ["PPM compliance (12 months)", ev.ppm && !ev.ppm.recorded ? "No PPM completion recorded yet" : ev.ppm ? `${ev.ppm.done12} of ${ev.ppm.expected12} (${Math.round(ev.ppm.compliance * 100)}%)` : "Not applicable"],
+                      ["Breakdowns (12 months)", String(ev.breakdowns12)],
+                    ]}
+                  />
+                  <p className="text-xs text-muted">
+                    Score parts: condition {ev.scores.condition ?? "n/a"}, life {ev.scores.life ?? "n/a"}, PPM {ev.scores.ppm ?? "n/a"}, reliability {ev.scores.reliability ?? "n/a"}. Parts without data are left out, not counted as good. Repair-cost rules start once service records with costs are recorded (Phase 3).
+                  </p>
+                </div>
+              </div>
+            </Card>
+          )}
           <Card title="Key dates" className="lg:col-span-2">
             <DL
               items={[
                 ["Age basis", p.derived.ageBasis ? `From ${BASIS[p.derived.ageBasis]}` : "Unknown: no service date recorded"],
                 ["Expected useful life", a.usefulLifeYears ? `${a.usefulLifeYears} years` : null],
-                ["Expected replacement", p.derived.replacement.date ? `${p.derived.replacement.date}${p.derived.replacement.source === "calculated" ? " (calculated)" : " (set manually)"}` : "Unknown"],
+                [p.derived.replacement.source === "calculated" ? "Design life ends" : "Planned replacement (set manually)", p.derived.replacement.date ? formatDate(p.derived.replacement.date) : "Unknown"],
                 ["Warranty", <Badge key="w" tone={w[1]}>{w[0]}</Badge>],
-                ["Warranty expiry", a.warrantyExpiryDate],
-                ["Last maintenance recorded", lastOf("ppm_completed", "repair_completed", "component_replaced", "refurbished") ?? "None recorded"],
-                ["Last inspection / assessment", lastOf("condition_assessed") ?? "None recorded"],
+                ["Warranty expiry", a.warrantyExpiryDate ? formatDate(a.warrantyExpiryDate) : null],
+                ["Last maintenance recorded", lastOf("ppm_completed", "repair_completed", "component_replaced", "refurbished") ? formatDate(lastOf("ppm_completed", "repair_completed", "component_replaced", "refurbished")) : "None recorded"],
+                ["Last condition assessment", lastOf("condition_assessed") ? formatDate(lastOf("condition_assessed")) : "None recorded"],
+                ["Last inspection", lastOf("inspection_recorded") ? formatDate(lastOf("inspection_recorded")) : "None recorded"],
                 ["Next PPM", a.maintenanceClass === "non_maintainable" ? "Not applicable" : "Not scheduled yet (PPM scheduling is Phase 3)"],
                 ["Maintenance strategy", label(MAINTENANCE_STRATEGY, a.maintenanceStrategy)],
               ]}
@@ -139,9 +220,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
               </div>
             )}
           </Card>
-          <p className="text-xs text-muted lg:col-span-3">
-            PPM history, work orders, service records, inspections, condition assessments and documents get their own sections as those modules are built (Phases 2–3). Until then, record them as lifecycle events.
-          </p>
+          <p className="text-xs text-muted lg:col-span-3">PPM schedules, work orders and service records get their own sections in Phase 3. Until then, record them as lifecycle events.</p>
         </div>
       )}
 
@@ -197,16 +276,17 @@ export default async function AssetProfile({ params, searchParams }: { params: P
           <Card title="Dates, warranty and replacement">
             <DL
               items={[
-                ["Acquisition", a.acquisitionDate],
-                ["Installation", a.installationDate],
-                ["Commissioning", a.commissioningDate],
-                ["In service", a.inServiceDate],
+                ["Acquisition", a.acquisitionDate ? formatDate(a.acquisitionDate) : null],
+                ["Installation", a.installationDate ? formatDate(a.installationDate) : null],
+                ["Commissioning", a.commissioningDate ? formatDate(a.commissioningDate) : null],
+                ["In service", a.inServiceDate ? formatDate(a.inServiceDate) : null],
                 ["Useful life", a.usefulLifeYears ? `${a.usefulLifeYears} years` : null],
-                ["Expected replacement", p.derived.replacement.date],
-                ["Warranty start", a.warrantyStartDate],
-                ["Warranty expiry", a.warrantyExpiryDate],
-                ["Decommissioning", a.decommissioningDate],
-                ["Disposal", a.disposalDate],
+                ["Environment", label(ENVIRONMENT, a.environment)],
+                ["Expected replacement", p.derived.replacement.date ? formatDate(p.derived.replacement.date) : null],
+                ["Warranty start", a.warrantyStartDate ? formatDate(a.warrantyStartDate) : null],
+                ["Warranty expiry", a.warrantyExpiryDate ? formatDate(a.warrantyExpiryDate) : null],
+                ["Decommissioning", a.decommissioningDate ? formatDate(a.decommissioningDate) : null],
+                ["Disposal", a.disposalDate ? formatDate(a.disposalDate) : null],
               ]}
             />
           </Card>
@@ -215,10 +295,11 @@ export default async function AssetProfile({ params, searchParams }: { params: P
               items={[
                 ["Supplier", a.supplier],
                 ["PO number", a.purchaseOrderNo],
-                ["Procurement date", a.procurementDate],
+                ["Procurement date", a.procurementDate ? formatDate(a.procurementDate) : null],
                 ["Purchase cost", money(a.purchaseCost, a.currency)],
                 ["Installation cost", money(a.installationCost, a.currency)],
                 ["Commissioning cost", money(a.commissioningCost, a.currency)],
+                ["Replacement cost", money(a.replacementCost, a.currency)],
                 ["Ownership", a.ownership ? label(OWNERSHIP, a.ownership) : null],
                 ["Responsible department", a.responsibleDepartment],
                 ["Responsible team", a.responsibleTeam],
@@ -232,6 +313,192 @@ export default async function AssetProfile({ params, searchParams }: { params: P
         </div>
       )}
 
+      {tab === "condition" && (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card title="Condition history" className="lg:col-span-2" pad={false}>
+            {assessments.length === 0 ? (
+              <p className="p-4 text-sm text-muted">No condition assessments yet. Record one to give the asset a dated, evidenced grade.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {assessments.map(({ a: x, by }) => (
+                  <li key={x.id} className={`flex gap-3 px-4 py-3 text-sm ${x.voidedAt ? "opacity-60" : ""}`}>
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-semibold ${x.voidedAt ? "bg-slate-200 line-through" : x.grade >= 4 ? "bg-red-100 text-red-800" : x.grade === 3 ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800"}`}>{x.grade}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className={x.voidedAt ? "line-through" : "font-medium"}>
+                        {CONDITION_GRADE_LABEL[x.grade]} · {formatDate(x.assessedOn)} · {label(ASSESSMENT_METHOD, x.method)}
+                      </p>
+                      {x.notes && <p className="mt-0.5">{x.notes}</p>}
+                      <p className="mt-0.5 text-xs text-muted">
+                        {x.assessor ? `${x.assessor} · ` : ""}recorded by {by ?? "—"} {dt(x.createdAt)}
+                      </p>
+                      {x.voidedAt && <p className="mt-0.5 text-xs text-red-700">Voided {dt(x.voidedAt)}: {x.voidReason}</p>}
+                    </div>
+                    {!x.voidedAt && can("condition:edit") && <VoidButton kind="assessment" id={x.id} assetId={a.id} />}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          {can("condition:create") && (
+            <Card title="Record a condition assessment">
+              <AssessmentForm assetId={a.id} today={today} />
+              <p className="mt-3 text-xs text-muted">1 very good · 2 good · 3 fair · 4 poor · 5 very poor. The newest assessment sets the asset&apos;s condition.</p>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {tab === "inspections" && (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card title="Inspections" className="lg:col-span-2" pad={false}>
+            {insp.length === 0 ? (
+              <p className="p-4 text-sm text-muted">No inspections recorded.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {insp.map(({ i: x, by }) => (
+                  <li key={x.id} className={`flex gap-3 px-4 py-3 text-sm ${x.voidedAt ? "opacity-60" : ""}`}>
+                    <div className="min-w-0 flex-1">
+                      <div className={`flex flex-wrap items-center gap-2 ${x.voidedAt ? "line-through" : ""}`}>
+                        <span className="font-medium">{INSPECTION_TYPE[x.inspectionType]}</span>
+                        <span className="text-muted">{formatDate(x.inspectedOn)}</span>
+                        <Badge tone={RESULT_TONE[x.result]}>{INSPECTION_RESULT[x.result]}</Badge>
+                        {x.nextDueOn && !x.voidedAt && <Badge tone={x.nextDueOn < today ? "red" : "gray"}>Next due {formatDate(x.nextDueOn)}</Badge>}
+                      </div>
+                      {x.findings && <p className="mt-0.5">{x.findings}</p>}
+                      <p className="mt-0.5 text-xs text-muted">
+                        {[x.company, x.inspector, x.certificateNo && `Cert ${x.certificateNo}`].filter(Boolean).join(" · ")}
+                        {(x.company || x.inspector || x.certificateNo) && " · "}recorded by {by ?? "—"}
+                      </p>
+                      {x.voidedAt && <p className="mt-0.5 text-xs text-red-700">Voided {dt(x.voidedAt)}: {x.voidReason}</p>}
+                    </div>
+                    {!x.voidedAt && can("inspections:edit") && <VoidButton kind="inspection" id={x.id} assetId={a.id} />}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          {can("inspections:create") && (
+            <Card title="Record an inspection">
+              <InspectionForm assetId={a.id} today={today} />
+              <p className="mt-3 text-xs text-muted">Attach the certificate on the Documents tab and link it to this inspection.</p>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {tab === "documents" && (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card title="Documents and photos" className="lg:col-span-2" pad={false}>
+            {docs.length === 0 ? (
+              <p className="p-4 text-sm text-muted">No documents yet.</p>
+            ) : (
+              <>
+                {docs.some((d) => d.d.contentType.startsWith("image/") && d.d.contentType !== "image/heic") && (
+                  <div className="grid grid-cols-3 gap-2 border-b border-line p-3 sm:grid-cols-4">
+                    {docs
+                      .filter((d) => d.d.contentType.startsWith("image/") && d.d.contentType !== "image/heic")
+                      .map(({ d }) => (
+                        <a key={d.id} href={`/api/documents/${d.id}`} target="_blank" rel="noopener" className="block aspect-square overflow-hidden rounded-md border border-line bg-slate-50">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={`/api/documents/${d.id}`} alt={d.title} loading="lazy" className="h-full w-full object-cover" />
+                        </a>
+                      ))}
+                  </div>
+                )}
+                <ul className="divide-y divide-line">
+                  {docs.map(({ d, by }) => (
+                    <li key={d.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                      <div className="min-w-0 flex-1">
+                        <a href={`/api/documents/${d.id}`} target="_blank" rel="noopener" className="font-medium text-brand-600 hover:underline">
+                          {d.title}
+                        </a>
+                        <p className="text-xs text-muted">
+                          {DOCUMENT_KIND[d.kind]} · {d.fileName} · {kb(d.sizeBytes)} · {by ?? "—"} {dt(d.createdAt)}
+                        </p>
+                      </div>
+                      <a href={`/api/documents/${d.id}?download=1`} className="text-xs text-brand-600 hover:underline">Download</a>
+                      {can("documents:delete") && <ArchiveDocumentButton id={d.id} assetId={a.id} title={d.title} />}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </Card>
+          {can("documents:create") && (
+            <div className="space-y-4">
+              <Card title="Site photo">
+                <TakePhotoForm assetId={a.id} />
+              </Card>
+              <Card title="Upload documents">
+                <UploadForm
+                  assetId={a.id}
+                  accept={ACCEPT_ATTR}
+                  acceptedText={ACCEPTED_FILES}
+                  inspections={insp.filter((x) => !x.i.voidedAt).map((x) => [x.i.id, `${INSPECTION_TYPE[x.i.inspectionType]} ${formatDate(x.i.inspectedOn)}`] as [string, string])}
+                  warranties={wars.filter((x) => !x.archivedAt).map((x) => [x.id, `${x.provider} to ${formatDate(x.endDate)}`] as [string, string])}
+                />
+              </Card>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "warranty" && (
+        <div className="space-y-4">
+          {can("warranty:create") && (
+            <div className="flex justify-end">
+              <WarrantyDialog assetId={a.id} />
+            </div>
+          )}
+          {wars.length === 0 && <Card><p className="text-sm text-muted">No warranty records. The asset&apos;s warranty dates can still be set on the asset form until the first record is added; after that they follow these records.</p></Card>}
+          {wars.map((x) => {
+            const state = x.archivedAt ? ["Archived", "gray"] : x.endDate < today ? ["Expired", "red"] : x.startDate > today ? ["Not started", "blue"] : ["Active", "green"];
+            return (
+              <Card
+                key={x.id}
+                title={
+                  <span className="flex flex-wrap items-center gap-2">
+                    {x.provider} <Badge tone={state[1] as "gray"}>{state[0]}</Badge>
+                  </span>
+                }
+                actions={
+                  !x.archivedAt && (
+                    <div className="flex gap-1">
+                      {can("warranty:create") && x.endDate >= today && x.startDate <= today && <ClaimDialog assetId={a.id} warrantyId={x.id} today={today} />}
+                      {can("warranty:edit") && <WarrantyDialog assetId={a.id} w={x} />}
+                      {can("warranty:delete") && <ArchiveWarrantyButton id={x.id} assetId={a.id} />}
+                    </div>
+                  )
+                }
+              >
+                <DL items={[["Period", `${formatDate(x.startDate)} to ${formatDate(x.endDate)}`], ["Reference", x.reference], ["Claims contact", x.contact], ["Coverage", x.coverage], ["Notes", x.notes]]} />
+                {x.claims.length > 0 && (
+                  <div className="mt-4">
+                    <h4 className="mb-1 text-sm font-semibold">Claims</h4>
+                    <ul className="divide-y divide-line rounded-md border border-line">
+                      {x.claims.map((c) => (
+                        <li key={c.id} className="flex gap-3 px-3 py-2 text-sm">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span>{formatDate(c.raisedOn)}</span>
+                              <Badge tone={CLAIM_TONE[c.status]}>{WARRANTY_CLAIM_STATUS[c.status]}</Badge>
+                              {c.claimRef && <span className="text-xs text-muted">Ref {c.claimRef}</span>}
+                            </div>
+                            <p>{c.description}</p>
+                            {c.outcome && <p className="text-xs text-muted">Outcome: {c.outcome}{c.closedOn ? ` (${formatDate(c.closedOn)})` : ""}</p>}
+                          </div>
+                          {can("warranty:edit") && c.status !== "closed" && <ClaimUpdateDialog assetId={a.id} claim={c} />}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
       {tab === "lifecycle" && (
         <div className="grid gap-4 lg:grid-cols-3">
           <Card title="Timeline" className="lg:col-span-2">
@@ -241,7 +508,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
                   <span className="absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-brand-500 ring-1 ring-line" />
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium">{LIFECYCLE_EVENT[e.eventType]}</span>
-                    <span className="text-xs text-muted">{e.eventDate}</span>
+                    <span className="text-xs text-muted">{formatDate(e.eventDate)}</span>
                     {e.approvalRequired && (e.approvedAt ? <Badge tone="green">Approved by {e.approvedByName}</Badge> : <Badge tone="amber">Awaiting approval</Badge>)}
                   </div>
                   <p className="mt-0.5 text-sm">{e.description}</p>

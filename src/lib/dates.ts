@@ -91,3 +91,28 @@ export function warrantyStatus(start: string | null | undefined, expiry: string 
   if (e < now) return "expired";
   return (e.getTime() - now.getTime()) / 86400000 <= warnDays ? "expiring" : "active";
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** Display format used everywhere in the UI: day first, unambiguous ("10 Mar 2014"). */
+export function formatDate(iso: string | null | undefined): string {
+  const d = parseIsoDate(iso ?? null);
+  if (!d) return iso ? String(iso) : "—";
+  return `${String(d.getUTCDate()).padStart(2, "0")} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+/** Whole days from a to b (b - a). */
+export function daysBetween(a: string, b: string): number | null {
+  const x = parseIsoDate(a);
+  const y = parseIsoDate(b);
+  return x && y ? Math.round((y.getTime() - x.getTime()) / 86_400_000) : null;
+}
+
+/** Add whole months to an ISO date, clamping to the month end. */
+export function addMonths(iso: string, months: number): string | null {
+  const d = parseIsoDate(iso);
+  if (!d) return null;
+  const target = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(d.getUTCDate(), lastDay));
+  return toIsoDate(target);
+}

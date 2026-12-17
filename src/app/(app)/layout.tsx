@@ -9,6 +9,14 @@ const NAV: { section: string; items: { href: string; label: string; perm: Permis
     { href: "/", label: "Dashboard", perm: "dashboard:view" },
     { href: "/assets", label: "Asset Register", perm: "assets:view" },
     { href: "/assets/import", label: "Import & Export", perm: "import_export:view" },
+  ],
+  },
+  {
+    section: "Lifecycle",
+    items: [
+    { href: "/lifecycle", label: "Lifecycle & Replacement", perm: "lifecycle:view" },
+    { href: "/inspections", label: "Inspections Due", perm: "inspections:view" },
+    { href: "/warranties", label: "Warranties", perm: "warranty:view" },
   ] },
   { section: "Setup", items: [
     { href: "/locations", label: "Locations", perm: "locations:view" },
@@ -18,6 +26,7 @@ const NAV: { section: string; items: { href: string; label: string; perm: Permis
     { href: "/admin/users", label: "Users", perm: "users:view" },
     { href: "/admin/roles", label: "Roles & Permissions", perm: "users:view" },
     { href: "/admin/audit", label: "Audit Log", perm: "audit:view" },
+    { href: "/admin/lifecycle", label: "Lifecycle Settings", perm: "settings:manage" },
   ] },
 ];
 

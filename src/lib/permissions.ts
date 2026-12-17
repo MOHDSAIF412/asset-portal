@@ -122,6 +122,8 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
       ...grant(["assets", "lifecycle", "locations", "categories"], ["view"]),
       ...grant(["lifecycle", "service_records", "inspections", "condition"], ["create"]),
       ...grant(["service_records", "inspections", "condition", "ppm", "maintenance"], ["view"]),
+      ...grant(["documents"], ["view", "create"]),
+      ...grant(["warranty"], ["view"]),
     ],
   },
   {
@@ -142,6 +144,7 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
     permissions: [
       ...grant(["assets", "lifecycle", "locations"], ["view"]),
       ...grant(["service_records", "ppm", "inspections"], ["view", "create"]),
+      ...grant(["documents"], ["view", "create"]),
     ],
   },
   {
@@ -151,6 +154,15 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
     allLocationsDefault: true,
     permissions: grant(ALL_MODULES, ["view"]),
   },
+];
+
+/**
+ * Permissions added to system roles after their first release. Applied once per organisation
+ * (tracked by organizations.role_upgrade_level), so an admin who later removes one keeps that choice.
+ */
+export const ROLE_UPGRADES: { level: number; role: string; permissions: Permission[] }[] = [
+  { level: 1, role: "technician", permissions: [...grant(["documents"], ["view", "create"]), ...grant(["warranty"], ["view"])] },
+  { level: 1, role: "contractor", permissions: grant(["documents"], ["view", "create"]) },
 ];
 
 export function isPermission(p: string): p is Permission {

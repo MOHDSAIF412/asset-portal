@@ -65,6 +65,9 @@ All server-side; nothing is exposed to the browser. See `.env.example`.
 | `SEED_ORG_NAME`, `SEED_ORG_CODE` | Organisation created on first seed |
 | `SEED_ADMIN_USER_ID`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | First super administrator (only created when no users exist) |
 | `SEED_DEMO_DATA` | `true` to load demo data into an empty register |
+| `STORAGE_DRIVER` | `local` (default) or `s3`: where documents and photos are kept |
+| `STORAGE_DIR` | Folder for `local` storage (Docker Compose: the `uploads` volume) |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE` | `s3` storage. Leave `S3_ENDPOINT` empty for AWS S3 |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `APP_PORT` | Docker Compose only |
 
 ## Architecture
@@ -89,6 +92,12 @@ Key rules enforced in the **database**, not just the app:
 - A non-maintainable asset cannot have `ppm_required = true` or a PPM/statutory/condition-based strategy.
 - Asset codes are unique per organisation and allocated under a row lock (no duplicates under load).
 - Location codes are unique among siblings.
+- Condition assessments and inspections are append-only; the only allowed change is a one-time void stamp.
+- Documents, warranties and warranty claims cannot be deleted (archive instead).
+
+Phase 2 pages: Lifecycle & Replacement, Inspections Due, Warranties, Lifecycle Settings, and the
+Condition / Inspections / Documents & photos / Warranty tabs on each asset. The engine lives in
+`src/lib/engine.ts` (pure function) and results are stored in `asset_evaluations`.
 
 ## Security model
 
@@ -112,5 +121,7 @@ Key rules enforced in the **database**, not just the app:
 docker compose exec -T db pg_dump -U portal -Fc portal > backup-$(date +%F).dump
 # Restore into an empty database
 docker compose exec -T db pg_restore -U portal -d portal --clean --if-exists < backup-YYYY-MM-DD.dump
+# Documents and photos (local storage): back up the uploads volume with the database
+docker compose run --rm --user root -v "$PWD":/backup --entrypoint tar app czf /backup/uploads-$(date +%F).tgz -C /app/data uploads
 ```
 Test a restore at least quarterly. Automated backups and a tested runbook are part of Phase 5.

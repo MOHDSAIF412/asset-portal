@@ -18,8 +18,10 @@ import {
   MAINTENANCE_STRATEGY,
   OPERATIONAL_STATUS,
   OWNERSHIP,
+  ENVIRONMENT,
 } from "@/lib/domain";
 import { parseIsoDate, toIsoDate } from "@/lib/dates";
+import { RECOMMENDATION_LABEL, type Recommendation } from "@/lib/engine";
 
 /**
  * One column definition drives the import template, import parsing and export,
@@ -76,6 +78,7 @@ export const COLUMNS: Col[] = [
   { header: "Currency", field: "currency" },
   { header: "Installation Cost", field: "installationCost", kind: "number" },
   { header: "Commissioning Cost", field: "commissioningCost", kind: "number" },
+  { header: "Replacement Cost", field: "replacementCost", kind: "number" },
   { header: "Ownership", field: "ownership", kind: "enum", values: OWNERSHIP },
   { header: "Responsible Department", field: "responsibleDepartment" },
   { header: "Responsible Team", field: "responsibleTeam" },
@@ -85,6 +88,7 @@ export const COLUMNS: Col[] = [
   { header: "Commissioning Date", field: "commissioningDate", kind: "date" },
   { header: "In-service Date", field: "inServiceDate", kind: "date" },
   { header: "Useful Life (years)", field: "usefulLifeYears", kind: "number" },
+  { header: "Environment", field: "environment", kind: "enum", values: ENVIRONMENT, note: "Indoor, Outdoor / plant room, or Harsh (roof, coastal, high heat). Shortens design life." },
   { header: "Expected Replacement Date", field: "expectedReplacementDate", kind: "date" },
   { header: "Warranty Start", field: "warrantyStartDate", kind: "date" },
   { header: "Warranty Expiry", field: "warrantyExpiryDate", kind: "date" },
@@ -462,8 +466,9 @@ export async function exportAssets(db: DbOrTx, actor: Actor, query: ListQuery, f
   const rows = await listAssetsForExport(db, actor, query);
   const codes = await codePaths(db, actor.orgId);
   const fieldKeys = [...new Set(rows.flatMap((r) => Object.keys(r.a.customFields ?? {})))].sort();
-  const headers = [...COLUMNS.map((c) => c.header), ...fieldKeys.map((k) => `${CF_PREFIX}${k}`), "Archived"];
-  const data = rows.map(({ a, cat, sub, typ, disc, parentCode }) => {
+  // Engine results go last, read-only: re-importing the file ignores them.
+  const headers = [...COLUMNS.map((c) => c.header), ...fieldKeys.map((k) => `${CF_PREFIX}${k}`), "Archived", "Health Score", "Recommendation", "Replacement Year"];
+  const data = rows.map(({ a, cat, sub, typ, disc, parentCode, health, recommendation, replacementYear }) => {
     const special: Record<string, unknown> = {
       assetCode: a.assetCode,
       categoryCode: cat,
@@ -477,6 +482,9 @@ export async function exportAssets(db: DbOrTx, actor: Actor, query: ListQuery, f
       ...COLUMNS.map((c) => fmt(c, c.field in special ? special[c.field] : (a as Record<string, unknown>)[c.field])),
       ...fieldKeys.map((k) => String(a.customFields?.[k] ?? "")),
       a.archivedAt ? "Yes" : "No",
+      health ?? "",
+      recommendation ? RECOMMENDATION_LABEL[recommendation as Recommendation] : "",
+      replacementYear ?? "",
     ];
   });
   await audit(db, actor, { action: "asset.export", entityType: "asset", summary: `Exported ${rows.length} asset(s) as ${format.toUpperCase()}`, meta: { query }, ip });
