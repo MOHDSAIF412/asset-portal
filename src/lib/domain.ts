@@ -1,0 +1,116 @@
+/** Labels and ordered values for the controlled vocabularies. Shared by server and UI; no business rules here. */
+
+export const MAINTENANCE_CLASS = { maintainable: "Maintainable", non_maintainable: "Non-maintainable" } as const;
+export const OPERATIONAL_STATUS = {
+  in_service: "In service",
+  standby: "Standby",
+  under_repair: "Under repair",
+  out_of_service: "Out of service",
+  decommissioned: "Decommissioned",
+  disposed: "Disposed",
+  lost: "Lost",
+} as const;
+export const CONDITION = {
+  excellent: "Excellent",
+  good: "Good",
+  fair: "Fair",
+  poor: "Poor",
+  critical: "Critical",
+  not_assessed: "Not assessed",
+} as const;
+export const CRITICALITY = { critical: "Critical", high: "High", medium: "Medium", low: "Low" } as const;
+export const LIFECYCLE_STAGE = {
+  planned: "Planned",
+  acquired: "Acquired",
+  installed: "Installed",
+  commissioned: "Commissioned",
+  operational: "Operational",
+  refurbished: "Refurbished",
+  replaced: "Replaced",
+  decommissioned: "Decommissioned",
+  disposed: "Disposed",
+} as const;
+export const MAINTENANCE_STRATEGY = {
+  ppm: "PPM",
+  condition_based: "Condition-based",
+  run_to_failure: "Run-to-failure",
+  statutory: "Statutory",
+  none: "No planned maintenance",
+} as const;
+export const OWNERSHIP = {
+  client: "Client-owned",
+  company: "Company-owned",
+  leased: "Leased",
+  landlord: "Landlord",
+  tenant: "Tenant",
+  other: "Other",
+} as const;
+export const MAINTENANCE_FREQUENCY = [
+  "Weekly",
+  "Fortnightly",
+  "Monthly",
+  "Bi-monthly",
+  "Quarterly",
+  "Four-monthly",
+  "Half-yearly",
+  "Yearly",
+  "Two-yearly",
+  "Five-yearly",
+] as const;
+export const LIFECYCLE_EVENT = {
+  created: "Asset created",
+  acquired: "Asset acquired",
+  received: "Asset received",
+  installed: "Asset installed",
+  commissioned: "Asset commissioned",
+  location_changed: "Location changed",
+  ownership_changed: "Ownership changed",
+  status_changed: "Status changed",
+  condition_assessed: "Condition assessed",
+  ppm_completed: "PPM completed",
+  breakdown_reported: "Breakdown reported",
+  repair_completed: "Repair completed",
+  component_replaced: "Major component replaced",
+  refurbished: "Refurbishment completed",
+  warranty_renewed: "Warranty renewed",
+  warranty_expired: "Warranty expired",
+  temporarily_decommissioned: "Temporarily decommissioned",
+  permanently_decommissioned: "Permanently decommissioned",
+  replaced: "Asset replaced",
+  disposed: "Asset disposed",
+  archived: "Record archived",
+  restored: "Record restored",
+  note: "Note",
+} as const;
+/** Event types a user may record by hand. The rest are written by the system when fields change. */
+export const MANUAL_EVENT_TYPES = [
+  "acquired",
+  "received",
+  "installed",
+  "commissioned",
+  "condition_assessed",
+  "ppm_completed",
+  "breakdown_reported",
+  "repair_completed",
+  "component_replaced",
+  "refurbished",
+  "warranty_renewed",
+  "warranty_expired",
+  "temporarily_decommissioned",
+  "permanently_decommissioned",
+  "replaced",
+  "disposed",
+  "note",
+] as const;
+
+export type MaintenanceClass = keyof typeof MAINTENANCE_CLASS;
+export type OperationalStatus = keyof typeof OPERATIONAL_STATUS;
+export type Condition = keyof typeof CONDITION;
+export type Criticality = keyof typeof CRITICALITY;
+export type LifecycleStage = keyof typeof LIFECYCLE_STAGE;
+export type MaintenanceStrategy = keyof typeof MAINTENANCE_STRATEGY;
+export type Ownership = keyof typeof OWNERSHIP;
+export type LifecycleEventType = keyof typeof LIFECYCLE_EVENT;
+
+export const keys = <T extends Record<string, string>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
+export const label = (o: Record<string, string>, v: string | null | undefined) => (v ? (o[v] ?? v) : "—");

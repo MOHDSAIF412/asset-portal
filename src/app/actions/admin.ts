@@ -1,0 +1,82 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { db } from "@/server/db";
+import { clientIp, requireActor, runTx, type ActionState } from "@/server/request";
+import { adminIssueReset, inviteUser, saveRole, setUserActive, unlockUser, updateUser } from "@/server/services/users";
+
+const appUrl = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+
+function userPayload(f: FormData) {
+  const s = (k: string) => (typeof f.get(k) === "string" ? String(f.get(k)).trim() : "");
+  return {
+    userCode: s("userCode"),
+    employeeId: s("employeeId") || null,
+    email: s("email") || null,
+    fullName: s("fullName"),
+    jobTitle: s("jobTitle") || null,
+    roleIds: f.getAll("roleIds").map(String),
+    allLocations: f.get("allLocations") === "on",
+    locationIds: f.getAll("locationIds").map(String),
+  };
+}
+
+export async function inviteUserAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const actor = await requireActor("users:create");
+  return runTx(async (tx) => {
+    const { user, token } = await inviteUser(tx, actor, userPayload(f), await clientIp());
+    revalidatePath("/admin/users");
+    return { ok: true, message: `Invited ${user.fullName}.`, data: { link: `${appUrl()}/invite/${token}`, userId: user.id } };
+  });
+}
+
+export async function updateUserAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const actor = await requireActor("users:edit");
+  const id = String(f.get("id"));
+  const res = await runTx(async (tx) => {
+    await updateUser(tx, actor, id, userPayload(f), await clientIp());
+    return { ok: true, message: "Saved. Changes apply on the user's next page load." };
+  });
+  revalidatePath(`/admin/users/${id}`);
+  return res;
+}
+
+export async function setActiveAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const actor = await requireActor("users:manage");
+  const id = String(f.get("id"));
+  const res = await runTx(async (tx) => {
+    await setUserActive(tx, actor, id, f.get("active") === "true", await clientIp());
+  });
+  revalidatePath(`/admin/users/${id}`);
+  return res;
+}
+
+export async function unlockAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const actor = await requireActor("users:edit");
+  const id = String(f.get("id"));
+  const res = await runTx(async (tx) => {
+    await unlockUser(tx, actor, id, await clientIp());
+  });
+  revalidatePath(`/admin/users/${id}`);
+  return res;
+}
+
+export async function resetLinkAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const actor = await requireActor("users:edit");
+  const id = String(f.get("id"));
+  return runTx(async (tx) => {
+    const { token, purpose } = await adminIssueReset(tx, actor, id, await clientIp());
+    revalidatePath(`/admin/users/${id}`);
+    return { ok: true, message: purpose === "invite" ? "New invitation link (valid 72 hours):" : "Password reset link (valid 2 hours). The user has been signed out everywhere:", data: { link: `${appUrl()}/${purpose}/${token}` } };
+  });
+}
+
+export async function saveRoleAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const actor = await requireActor("users:manage");
+  const id = (f.get("id") as string) || null;
+  const res = await runTx(async (tx) => {
+    await saveRole(tx, actor, id, { name: String(f.get("name") ?? ""), description: String(f.get("description") ?? ""), permissions: f.getAll("perm").map(String) }, await clientIp());
+    return { ok: true, message: "Role saved. Users with this role get the new permissions on their next page load." };
+  });
+  revalidatePath("/admin/roles");
+  return res;
+}
