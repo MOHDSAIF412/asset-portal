@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, ilike, inArray, isNull, isNotNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { assetCategories, assets, auditLogs, disciplines, lifecycleEvents, locationNodes, organizations, users } from "@/db/schema";
+import { assetCategories, assetEvaluations, assets, auditLogs, disciplines, lifecycleEvents, locationNodes, organizations, users, warranties } from "@/db/schema";
 import type { DbOrTx } from "@/server/db";
 import { type Actor, assertCan, assertPathInScope, scopeFilter } from "@/server/actor";
 import { audit } from "@/server/audit";
@@ -9,6 +9,7 @@ import { conflict, invalid, notFound, forbidden } from "@/server/errors";
 import { assetInputSchema, validateCustomFields, zodFieldErrors, type AssetInput } from "@/server/validation/asset";
 import { resolveClassification } from "./categories";
 import { nodeForAsset, pathLabels } from "./locations";
+import { refreshEvaluation } from "./lifecycle";
 import { diffRecords } from "@/lib/diff";
 import { todayIso, assetAgeYears, expectedReplacementDate, ageStart, warrantyStatus } from "@/lib/dates";
 import {
@@ -174,6 +175,7 @@ export async function createAsset(
     meta: { source: opts.source ?? "form", duplicatesAcknowledged: dups.length ? dups.map((d) => d.assetCode) : undefined },
     ip: opts.ip,
   });
+  await refreshEvaluation(db, row.id);
   return row;
 }
 
@@ -202,6 +204,12 @@ export async function updateAsset(
     throw conflict("Someone else changed this asset since you opened it. Reload to see their changes, then edit again.");
 
   const { values } = await prepareAsset(db, actor, raw, id);
+  // Once warranty records exist, the asset's warranty dates follow them (Warranty tab), not the form.
+  const [{ wn }] = await db.select({ wn: sql<number>`count(*)::int` }).from(warranties).where(and(eq(warranties.assetId, id), isNull(warranties.archivedAt)));
+  if (wn > 0) {
+    values.warrantyStartDate = before.warrantyStartDate;
+    values.warrantyExpiryDate = before.warrantyExpiryDate;
+  }
   const dups = await findDuplicates(db, actor.orgId, values, id);
   const dupFieldsChanged =
     values.serialNumber !== before.serialNumber || values.legacyId !== before.legacyId || values.assetTag !== before.assetTag || values.manufacturer !== before.manufacturer;
@@ -223,6 +231,7 @@ export async function updateAsset(
     "locationPath",
   ]);
   if (!Object.keys(changes).length) return after;
+  await refreshEvaluation(db, id);
 
   // Lifecycle timeline entries for the changes that matter historically.
   if (before.locationId !== after.locationId) {
@@ -292,6 +301,7 @@ export async function archiveAsset(db: DbOrTx, actor: Actor, id: string, reason:
     .returning();
   await recordEvent(db, actor, { assetId: id, eventType: "archived", description: `Record archived: ${r.data}` });
   await audit(db, actor, { action: "asset.archive", entityType: "asset", entityId: id, summary: `Archived ${before.assetCode}: ${r.data}`, ip });
+  await refreshEvaluation(db, id);
   return after;
 }
 
@@ -306,6 +316,7 @@ export async function restoreAsset(db: DbOrTx, actor: Actor, id: string, ip?: st
     .returning();
   await recordEvent(db, actor, { assetId: id, eventType: "restored", description: "Record restored from archive" });
   await audit(db, actor, { action: "asset.restore", entityType: "asset", entityId: id, summary: `Restored ${before.assetCode}`, ip });
+  await refreshEvaluation(db, id);
   return after;
 }
 
@@ -371,6 +382,7 @@ export async function addLifecycleEvent(db: DbOrTx, actor: Actor, assetId: strin
     meta: { eventId: row.id },
     ip,
   });
+  await refreshEvaluation(db, assetId);
   return row;
 }
 
@@ -391,7 +403,7 @@ export async function approveLifecycleEvent(db: DbOrTx, actor: Actor, eventId: s
 /* Read                                                                */
 /* ------------------------------------------------------------------ */
 
-async function getAssetRow(db: DbOrTx, actor: Actor, id: string): Promise<AssetRow> {
+export async function getAssetRow(db: DbOrTx, actor: Actor, id: string): Promise<AssetRow> {
   if (!z.uuid().safeParse(id).success) throw notFound("Asset not found");
   const [row] = await db.select().from(assets).where(and(eq(assets.id, id), eq(assets.orgId, actor.orgId)));
   if (!row) throw notFound("Asset not found");
@@ -408,7 +420,11 @@ export const SORTABLE = {
   criticality: assets.criticality,
   lifecycleStage: assets.lifecycleStage,
   updatedAt: assets.updatedAt,
+  health: assetEvaluations.health,
+  risk: assetEvaluations.risk,
+  replacementYear: assetEvaluations.replacementYear,
 } as const;
+export const RECOMMENDATIONS = ["replace", "plan", "overhaul", "monitor", "maintain", "retired"] as const;
 
 export const listQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
@@ -422,6 +438,9 @@ export const listQuerySchema = z.object({
   criticalEquipment: z.enum(["yes"]).optional(),
   warranty: z.enum(["expired", "expiring"]).optional(),
   missing: z.enum(["dates", "life", "serial", "manufacturer"]).optional(),
+  recommendation: z.enum(RECOMMENDATIONS).optional(),
+  stage: z.string().max(30).optional(),
+  replacementYear: z.coerce.number().int().min(2000).max(2200).optional(),
   archived: z.enum(["exclude", "include", "only"]).default("exclude"),
   sort: z.enum(Object.keys(SORTABLE) as [keyof typeof SORTABLE]).default("assetCode"),
   dir: z.enum(["asc", "desc"]).default("asc"),
@@ -472,6 +491,9 @@ async function listConditions(db: DbOrTx, actor: Actor, q: z.output<typeof listQ
   if (q.missing === "life") conds.push(isNull(assets.usefulLifeYears));
   if (q.missing === "serial") conds.push(and(eq(assets.maintenanceClass, "maintainable"), isNull(assets.serialNumber))!);
   if (q.missing === "manufacturer") conds.push(isNull(assets.manufacturer));
+  if (q.recommendation) conds.push(eq(assetEvaluations.recommendation, q.recommendation));
+  if (q.stage) conds.push(eq(assetEvaluations.stage, q.stage));
+  if (q.replacementYear) conds.push(eq(assetEvaluations.replacementYear, q.replacementYear));
   return and(...conds);
 }
 
@@ -482,11 +504,13 @@ export async function listAssets(db: DbOrTx, actor: Actor, input: ListQuery = {}
   assertCan(actor, "assets:view");
   const q = listQuerySchema.parse(input);
   const where = await listConditions(db, actor, q);
-  const order = q.dir === "asc" ? asc(SORTABLE[q.sort]) : desc(SORTABLE[q.sort]);
+  // Unscored assets (health null) go last either way.
+  const order = q.dir === "asc" ? sql`${SORTABLE[q.sort]} asc nulls last` : sql`${SORTABLE[q.sort]} desc nulls last`;
   const [{ total }] = await db
     .select({ total: sql<number>`count(*)::int` })
     .from(assets)
     .innerJoin(assetCategories, eq(assetCategories.id, assets.categoryId))
+    .leftJoin(assetEvaluations, eq(assetEvaluations.assetId, assets.id))
     .where(where);
   const rows = await db
     .select({
@@ -495,12 +519,15 @@ export async function listAssets(db: DbOrTx, actor: Actor, input: ListQuery = {}
       subcategoryName: subcat.name,
       typeName: typ.name,
       locationName: locationNodes.name,
+      health: assetEvaluations.health,
+      recommendation: assetEvaluations.recommendation,
     })
     .from(assets)
     .innerJoin(assetCategories, eq(assetCategories.id, assets.categoryId))
     .leftJoin(subcat, eq(subcat.id, assets.subcategoryId))
     .leftJoin(typ, eq(typ.id, assets.typeId))
     .innerJoin(locationNodes, eq(locationNodes.id, assets.locationId))
+    .leftJoin(assetEvaluations, eq(assetEvaluations.assetId, assets.id))
     .where(where)
     .orderBy(order, asc(assets.assetCode))
     .limit(q.pageSize)
@@ -519,6 +546,8 @@ export async function listAssets(db: DbOrTx, actor: Actor, input: ListQuery = {}
       locationName: r.locationName,
       locationLabel: labels.get(r.a.locationPath) ?? "",
       ageYears: assetAgeYears(r.a),
+      health: r.health,
+      recommendation: r.recommendation,
     })),
   };
 }
@@ -530,12 +559,23 @@ export async function listAssetsForExport(db: DbOrTx, actor: Actor, input: ListQ
   const q = listQuerySchema.parse({ ...input, page: 1, pageSize: 1 });
   const where = await listConditions(db, actor, q);
   const rows = await db
-    .select({ a: assets, cat: assetCategories.code, sub: subcat.code, typ: typ.code, disc: disciplines.code, parentCode: sql<string | null>`(select p.asset_code from assets p where p.id = ${assets.parentAssetId})` })
+    .select({
+      a: assets,
+      cat: assetCategories.code,
+      sub: subcat.code,
+      typ: typ.code,
+      disc: disciplines.code,
+      parentCode: sql<string | null>`(select p.asset_code from assets p where p.id = ${assets.parentAssetId})`,
+      health: assetEvaluations.health,
+      recommendation: assetEvaluations.recommendation,
+      replacementYear: assetEvaluations.replacementYear,
+    })
     .from(assets)
     .innerJoin(assetCategories, eq(assetCategories.id, assets.categoryId))
     .leftJoin(subcat, eq(subcat.id, assets.subcategoryId))
     .leftJoin(typ, eq(typ.id, assets.typeId))
     .leftJoin(disciplines, eq(disciplines.id, assets.disciplineId))
+    .leftJoin(assetEvaluations, eq(assetEvaluations.assetId, assets.id))
     .where(where)
     .orderBy(asc(assets.assetCode))
     .limit(50001);

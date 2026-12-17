@@ -8,6 +8,9 @@ import { Card, EmptyState, LinkButton, PageHeader, Pagination, Table, td, th, in
 import { ClassBadge, ConditionBadge, CriticalityBadge, OpStatus } from "@/components/status";
 import { CONDITION, CRITICALITY, LIFECYCLE_STAGE, MAINTENANCE_CLASS, OPERATIONAL_STATUS } from "@/lib/domain";
 import { formatAge } from "@/lib/dates";
+import { RECOMMENDATION_LABEL, STAGE_LABEL, type Stage } from "@/lib/engine";
+import { HealthPill, RecBadge } from "@/components/health";
+import { refreshStale } from "@/server/services/lifecycle";
 
 export const metadata = { title: "Asset Register" };
 
@@ -27,6 +30,8 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   const actor = await requireActor("assets:view");
   const sp = await searchParams;
   const q = parseListQuery(sp);
+  // Age moves daily; re-score anything last scored before today so health sorts and filters are current.
+  await refreshStale(db, actor.orgId);
   const [res, nodes, cats] = await Promise.all([listAssets(db, actor, q), listNodes(db, actor), actor.permissions.has("categories:view") ? listCategories(db, actor) : Promise.resolve([])]);
   const params = (over: Record<string, string | number | undefined>) => {
     const u = new URLSearchParams();
@@ -44,6 +49,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
       </Link>
     );
   };
+  const showHealth = actor.permissions.has("lifecycle:view");
   const canExport = actor.permissions.has("assets:export") || actor.permissions.has("import_export:export");
   const exportQs = params({ page: undefined, pageSize: undefined }).replace(/^\?/, "");
   const sel = (name: string, label: string, opts: Record<string, string>, value?: string) => (
@@ -54,12 +60,12 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
       ))}
     </select>
   );
-  const anyFilter = Boolean(q.criticalEquipment || q.warranty || q.missing || q.q || q.locationId || q.categoryId || q.maintenanceClass || q.operationalStatus || q.condition || q.criticality || q.lifecycleStage || q.archived !== "exclude");
+  const anyFilter = Boolean(q.criticalEquipment || q.warranty || q.missing || q.q || q.locationId || q.categoryId || q.maintenanceClass || q.operationalStatus || q.condition || q.criticality || q.lifecycleStage || q.recommendation || q.stage || q.replacementYear || q.archived !== "exclude");
   return (
     <>
       <PageHeader
         title="Asset Register"
-        subtitle={`${res.total.toLocaleString()} asset${res.total === 1 ? "" : "s"}${anyFilter ? " match the filters" : ""}${q.criticalEquipment ? " · critical equipment" : ""}${q.warranty ? ` · warranty ${q.warranty}` : ""}${q.missing ? ` · missing ${q.missing}` : ""}`}
+        subtitle={`${res.total.toLocaleString()} asset${res.total === 1 ? "" : "s"}${anyFilter ? " match the filters" : ""}${q.criticalEquipment ? " · critical equipment" : ""}${q.warranty ? ` · warranty ${q.warranty}` : ""}${q.missing ? ` · missing ${q.missing}` : ""}${q.stage ? ` · ${STAGE_LABEL[q.stage as Stage] ?? q.stage}` : ""}${q.replacementYear ? ` · replace by ${q.replacementYear}` : ""}`}
         actions={
           <>
             {canExport && (
@@ -78,6 +84,8 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           {q.criticalEquipment && <input type="hidden" name="criticalEquipment" value={q.criticalEquipment} />}
           {q.warranty && <input type="hidden" name="warranty" value={q.warranty} />}
           {q.missing && <input type="hidden" name="missing" value={q.missing} />}
+          {q.stage && <input type="hidden" name="stage" value={q.stage} />}
+          {q.replacementYear && <input type="hidden" name="replacementYear" value={q.replacementYear} />}
           <input name="q" defaultValue={q.q} placeholder="Code, name, serial, tag…" aria-label="Search" className={`${inputClass} lg:col-span-2`} />
           <select name="locationId" defaultValue={q.locationId ?? ""} aria-label="Location" className={inputClass}>
             <option value="">Location: all</option>
@@ -102,6 +110,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           {sel("condition", "Condition", CONDITION, q.condition)}
           {sel("criticality", "Criticality", CRITICALITY, q.criticality)}
           {sel("lifecycleStage", "Stage", LIFECYCLE_STAGE, q.lifecycleStage)}
+          {actor.permissions.has("lifecycle:view") && sel("recommendation", "Recommendation", RECOMMENDATION_LABEL, q.recommendation)}
           {actor.permissions.has("assets:delete") && sel("archived", "Archived", { include: "Include archived", only: "Archived only" }, q.archived === "exclude" ? "" : q.archived)}
           <div className="flex gap-2">
             <button className={btnClass("primary")}>Apply</button>
@@ -128,6 +137,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                       <ConditionBadge v={a.condition} />
                       <CriticalityBadge v={a.criticality} />
                       <ClassBadge v={a.maintenanceClass} />
+                      {showHealth && a.recommendation && <RecBadge r={a.recommendation} />}
                     </div>
                   </Link>
                 </li>
@@ -145,6 +155,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                   <th className={th}>{sortLink("operationalStatus", "Status")}</th>
                   <th className={th}>{sortLink("condition", "Condition")}</th>
                   <th className={th}>{sortLink("criticality", "Criticality")}</th>
+                  {showHealth && <th className={th}>{sortLink("health", "Health")}</th>}
                   <th className={`${th} text-right`}>Age</th>
                 </tr>
               </thead>
@@ -168,6 +179,14 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                     <td className={td}><OpStatus v={a.operationalStatus} /></td>
                     <td className={td}><ConditionBadge v={a.condition} /></td>
                     <td className={td}><CriticalityBadge v={a.criticality} /></td>
+                    {showHealth && (
+                      <td className={td}>
+                        <div className="flex items-center gap-1.5">
+                          <HealthPill h={a.health} />
+                          <RecBadge r={a.recommendation} />
+                        </div>
+                      </td>
+                    )}
                     <td className={`${td} whitespace-nowrap text-right tabular-nums text-xs`}>{formatAge(a.ageYears)}</td>
                   </tr>
                 ))}

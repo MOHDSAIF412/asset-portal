@@ -81,6 +81,9 @@ export const LIFECYCLE_EVENT = {
   archived: "Record archived",
   restored: "Record restored",
   note: "Note",
+  inspection_recorded: "Inspection recorded",
+  warranty_registered: "Warranty registered",
+  warranty_claim: "Warranty claim",
 } as const;
 /** Event types a user may record by hand. The rest are written by the system when fields change. */
 export const MANUAL_EVENT_TYPES = [
@@ -88,7 +91,6 @@ export const MANUAL_EVENT_TYPES = [
   "received",
   "installed",
   "commissioned",
-  "condition_assessed",
   "ppm_completed",
   "breakdown_reported",
   "repair_completed",
@@ -102,6 +104,30 @@ export const MANUAL_EVENT_TYPES = [
   "disposed",
   "note",
 ] as const;
+
+export const ENVIRONMENT = { indoor: "Indoor, conditioned", outdoor: "Outdoor / plant room", harsh: "Harsh: roof, coastal, high heat" } as const;
+export const ASSESSMENT_METHOD = { visual: "Visual inspection", survey: "Condition survey", test: "Testing / measurement", specialist: "Specialist assessment" } as const;
+export const INSPECTION_TYPE = {
+  statutory: "Statutory",
+  third_party: "Third-party",
+  insurance: "Insurance",
+  routine: "Routine",
+  warranty: "Warranty",
+  commissioning: "Commissioning",
+} as const;
+export const INSPECTION_RESULT = { pass: "Pass", pass_with_observations: "Pass with observations", fail: "Fail" } as const;
+export const DOCUMENT_KIND = {
+  photo: "Photo",
+  manual: "O&M manual",
+  warranty: "Warranty document",
+  certificate: "Certificate",
+  drawing: "Drawing",
+  report: "Report",
+  datasheet: "Datasheet",
+  invoice: "Invoice / PO",
+  other: "Other",
+} as const;
+export const WARRANTY_CLAIM_STATUS = { open: "Open", accepted: "Accepted", rejected: "Rejected", closed: "Closed" } as const;
 
 export type MaintenanceClass = keyof typeof MAINTENANCE_CLASS;
 export type OperationalStatus = keyof typeof OPERATIONAL_STATUS;

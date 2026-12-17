@@ -91,8 +91,17 @@ export const lifecycleEventTypeEnum = pgEnum("lifecycle_event_type", [
   "archived",
   "restored",
   "note",
+  "inspection_recorded",
+  "warranty_registered",
+  "warranty_claim",
 ]);
 export const importStatusEnum = pgEnum("import_status", ["previewed", "committed", "discarded"]);
+export const environmentEnum = pgEnum("asset_environment", ["indoor", "outdoor", "harsh"]);
+export const assessmentMethodEnum = pgEnum("assessment_method", ["visual", "survey", "test", "specialist"]);
+export const inspectionTypeEnum = pgEnum("inspection_type", ["statutory", "third_party", "insurance", "routine", "warranty", "commissioning"]);
+export const inspectionResultEnum = pgEnum("inspection_result", ["pass", "pass_with_observations", "fail"]);
+export const documentKindEnum = pgEnum("document_kind", ["photo", "manual", "warranty", "certificate", "drawing", "report", "datasheet", "invoice", "other"]);
+export const warrantyClaimStatusEnum = pgEnum("warranty_claim_status", ["open", "accepted", "rejected", "closed"]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -110,6 +119,10 @@ export const organizations = pgTable("organizations", {
   assetCodePrefix: varchar("asset_code_prefix", { length: 10 }).notNull().default("AST"),
   nextAssetSeq: integer("next_asset_seq").notNull().default(1),
   defaultCurrency: varchar("default_currency", { length: 3 }).notNull().default("AED"),
+  /** Lifecycle engine thresholds, weights and environment factors. Missing keys fall back to defaults. */
+  engineSettings: jsonb("engine_settings").$type<Record<string, unknown>>().notNull().default({}),
+  /** Highest ROLE_UPGRADES level applied to this organisation's system roles. */
+  roleUpgradeLevel: integer("role_upgrade_level").notNull().default(0),
   ...timestamps,
 });
 
@@ -358,6 +371,7 @@ export const assets = pgTable(
     currency: varchar("currency", { length: 3 }).notNull().default("AED"),
     installationCost: money("installation_cost"),
     commissioningCost: money("commissioning_cost"),
+    replacementCost: money("replacement_cost"),
     ownership: ownershipEnum("ownership"),
     responsibleDepartment: text("responsible_department"),
     responsibleTeam: text("responsible_team"),
@@ -369,6 +383,8 @@ export const assets = pgTable(
     commissioningDate: date("commissioning_date"),
     inServiceDate: date("in_service_date"),
     usefulLifeYears: numeric("useful_life_years", { precision: 5, scale: 1, mode: "number" }),
+    /** Operating environment shortens design life (factor set in engine settings). */
+    environment: environmentEnum("environment").notNull().default("indoor"),
     expectedReplacementDate: date("expected_replacement_date"),
     warrantyStartDate: date("warranty_start_date"),
     warrantyExpiryDate: date("warranty_expiry_date"),
@@ -486,3 +502,132 @@ export const importBatches = pgTable("import_batches", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   committedAt: timestamp("committed_at", { withTimezone: true }),
 });
+
+/* ------------------------------------------------------------------ */
+/* Phase 2: lifecycle intelligence                                     */
+/* ------------------------------------------------------------------ */
+
+const voidable = {
+  voidedAt: timestamp("voided_at", { withTimezone: true }),
+  voidedBy: uuid("voided_by").references(() => users.id),
+  voidReason: text("void_reason"),
+};
+
+/** Condition grade 1 (very good) to 5 (very poor). Append-only; a wrong entry is voided, never edited. */
+export const conditionAssessments = pgTable(
+  "condition_assessments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    assetId: uuid("asset_id").notNull().references(() => assets.id),
+    grade: integer("grade").notNull(),
+    assessedOn: date("assessed_on").notNull(),
+    method: assessmentMethodEnum("method").notNull().default("visual"),
+    assessor: text("assessor"),
+    notes: text("notes"),
+    recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    ...voidable,
+  },
+  (t) => [index("condition_assessments_asset_idx").on(t.assetId, t.assessedOn), check("condition_grade_range", sql`${t.grade} BETWEEN 1 AND 5`)],
+);
+
+/** Statutory, third-party and routine inspections, with the next due date. Append-only like assessments. */
+export const inspections = pgTable(
+  "inspections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    assetId: uuid("asset_id").notNull().references(() => assets.id),
+    inspectionType: inspectionTypeEnum("inspection_type").notNull(),
+    inspectedOn: date("inspected_on").notNull(),
+    result: inspectionResultEnum("result").notNull(),
+    inspector: text("inspector"),
+    company: text("company"),
+    certificateNo: varchar("certificate_no", { length: 80 }),
+    findings: text("findings"),
+    nextDueOn: date("next_due_on"),
+    recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    ...voidable,
+  },
+  (t) => [index("inspections_asset_idx").on(t.assetId, t.inspectedOn), index("inspections_due_idx").on(t.nextDueOn)],
+);
+
+/** Files live in object storage; this row is the index and the access-control anchor. */
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    assetId: uuid("asset_id").notNull().references(() => assets.id),
+    kind: documentKindEnum("kind").notNull(),
+    title: text("title").notNull(),
+    fileName: text("file_name").notNull(),
+    contentType: varchar("content_type", { length: 120 }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: varchar("sha256", { length: 64 }).notNull(),
+    storageKey: text("storage_key").notNull().unique(),
+    inspectionId: uuid("inspection_id").references(() => inspections.id),
+    warrantyId: uuid("warranty_id").references((): AnyPgColumn => warranties.id),
+    uploadedBy: uuid("uploaded_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedBy: uuid("archived_by").references(() => users.id),
+  },
+  (t) => [index("documents_asset_idx").on(t.assetId)],
+);
+
+export const warranties = pgTable(
+  "warranties",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    assetId: uuid("asset_id").notNull().references(() => assets.id),
+    provider: text("provider").notNull(),
+    reference: varchar("reference", { length: 80 }),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    coverage: text("coverage"),
+    contact: text("contact"),
+    notes: text("notes"),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("warranties_asset_idx").on(t.assetId), index("warranties_end_idx").on(t.endDate), check("warranty_dates", sql`${t.endDate} >= ${t.startDate}`)],
+);
+
+export const warrantyClaims = pgTable(
+  "warranty_claims",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    warrantyId: uuid("warranty_id").notNull().references(() => warranties.id),
+    raisedOn: date("raised_on").notNull(),
+    description: text("description").notNull(),
+    claimRef: varchar("claim_ref", { length: 80 }),
+    status: warrantyClaimStatusEnum("status").notNull().default("open"),
+    outcome: text("outcome"),
+    closedOn: date("closed_on"),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    ...timestamps,
+  },
+  (t) => [index("warranty_claims_warranty_idx").on(t.warrantyId)],
+);
+
+/** Latest engine result per asset, so the register can sort and filter by health. Recomputed on every change. */
+export const assetEvaluations = pgTable(
+  "asset_evaluations",
+  {
+    assetId: uuid("asset_id").primaryKey().references(() => assets.id),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    health: integer("health"),
+    stage: varchar("stage", { length: 30 }).notNull(),
+    recommendation: varchar("recommendation", { length: 20 }).notNull(),
+    risk: numeric("risk", { precision: 7, scale: 2, mode: "number" }),
+    lifeUsed: numeric("life_used", { precision: 6, scale: 3, mode: "number" }),
+    remainingLifeYears: numeric("remaining_life_years", { precision: 6, scale: 2, mode: "number" }),
+    replacementYear: integer("replacement_year"),
+    conditionGrade: integer("condition_grade"),
+    result: jsonb("result").$type<Record<string, unknown>>().notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("asset_evaluations_org_idx").on(t.orgId, t.recommendation), index("asset_evaluations_risk_idx").on(t.orgId, t.risk)],
+);

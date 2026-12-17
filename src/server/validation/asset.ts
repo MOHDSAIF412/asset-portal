@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   CONDITION,
   CRITICALITY,
+  ENVIRONMENT,
   LIFECYCLE_STAGE,
   MAINTENANCE_CLASS,
   MAINTENANCE_STRATEGY,
@@ -81,6 +82,7 @@ export const assetInputSchema = z
     currency: z.preprocess(blank, z.string().regex(/^[A-Z]{3}$/, "Use a 3-letter currency code").nullish()).transform((v) => v ?? "AED"),
     installationCost: optMoney,
     commissioningCost: optMoney,
+    replacementCost: optMoney,
     ownership: z.preprocess(blank, z.enum(keys(OWNERSHIP)).nullish()).transform((v) => v ?? null),
     responsibleDepartment: optText(200),
     responsibleTeam: optText(200),
@@ -91,6 +93,7 @@ export const assetInputSchema = z
     commissioningDate: optDate,
     inServiceDate: optDate,
     usefulLifeYears: optNum(0.1, 200),
+    environment: z.preprocess(blank, z.enum(keys(ENVIRONMENT)).nullish()).transform((v) => v ?? "indoor"),
     expectedReplacementDate: optDate,
     warrantyStartDate: optDate,
     warrantyExpiryDate: optDate,

@@ -1,7 +1,8 @@
 "use client";
-import { saveLevelAction, saveNodeAction } from "@/app/actions/setup";
+import { useActionState } from "react";
+import { importLocationsAction, saveLevelAction, saveNodeAction } from "@/app/actions/setup";
 import { DialogForm } from "./dialog-form";
-import { SelectInput, TextInput } from "./forms";
+import { FormMessage, SelectInput, Submit, TextInput } from "./forms";
 import { Field, inputClass } from "./ui";
 
 type Level = { id: string; name: string; depth: number; allowAssets: boolean; active: boolean };
@@ -63,5 +64,28 @@ export function EditNodeDialog({ node }: { node: Node }) {
         </>
       )}
     </DialogForm>
+  );
+}
+
+export function LocationImportForm() {
+  const [state, action] = useActionState(importLocationsAction, {});
+  const errors = (state.data?.errors as { row: number; message: string }[] | undefined) ?? [];
+  return (
+    <form action={action} className="space-y-3" noValidate>
+      <input name="file" type="file" accept=".xlsx,.csv" aria-label="Location file" className="block w-full text-sm file:mr-3 file:rounded-md file:border file:border-line file:bg-white file:px-3 file:py-1.5 file:text-sm" />
+      <FormMessage state={state} />
+      {errors.length > 0 && (
+        <ul className="max-h-60 space-y-1 overflow-auto rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-800">
+          {errors.map((e, i) => (
+            <li key={i}>
+              Row {e.row}: {e.message}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex justify-end">
+        <Submit pendingText="Importing…">Import locations</Submit>
+      </div>
+    </form>
   );
 }

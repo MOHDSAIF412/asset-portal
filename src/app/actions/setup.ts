@@ -4,6 +4,7 @@ import { db } from "@/server/db";
 import { requireActor, runTx, type ActionState } from "@/server/request";
 import { addLevel, createNode, updateLevel, updateNode } from "@/server/services/locations";
 import { saveCategory, saveDiscipline, saveField } from "@/server/services/categories";
+import { importLocations } from "@/server/services/location-import";
 
 const s = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -83,5 +84,19 @@ export async function saveFieldAction(_: ActionState, f: FormData): Promise<Acti
     return { ok: true, message: "Saved" };
   });
   revalidatePath("/categories");
+  return res;
+}
+
+export async function importLocationsAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const actor = await requireActor("locations:create");
+  const file = f.get("file");
+  if (!file || typeof file === "string" || file.size === 0) return { ok: false, error: "Choose a file", fieldErrors: { file: ["Choose a file"] } };
+  if (file.size > 10 * 1024 * 1024) return { ok: false, error: "The file is larger than 10 MB" };
+  const res = await runTx(async (tx) => {
+    const r = await importLocations(tx, actor, file.name, Buffer.from(await file.arrayBuffer()));
+    if (r.errors.length) return { ok: false, error: `Nothing was imported: ${r.errors.length} row(s) need fixing.`, data: { errors: r.errors } };
+    return { ok: true, message: `Imported: ${r.created} new location(s), ${r.existing} already existed.` };
+  });
+  if (res.ok) revalidatePath("/locations");
   return res;
 }

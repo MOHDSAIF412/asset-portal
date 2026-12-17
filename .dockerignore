@@ -7,3 +7,4 @@ node_modules
 coverage
 tests/smoke/*.png
 .proxy-ca.crt
+data
