@@ -258,7 +258,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
           </Card>
           {actor.permissions.has("lifecycle:create") && !a.archivedAt && (
             <Card title="Record an event">
-              <AddEventForm assetId={a.id} today={todayIso()} />
+              <AddEventForm assetId={a.id} today={todayIso()} currentStatus={a.operationalStatus} />
             </Card>
           )}
         </div>

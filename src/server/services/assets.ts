@@ -315,11 +315,20 @@ export async function restoreAsset(db: DbOrTx, actor: Actor, id: string, ip?: st
 
 const NEEDS_APPROVAL: LifecycleEventType[] = ["permanently_decommissioned", "replaced", "disposed"];
 
+/** Statuses an ordinary event may set; decommissioning and disposal go through their own approved flow. */
+export const EVENT_STATUSES = ["in_service", "standby", "under_repair", "out_of_service"] as const;
+
 const eventSchema = z.object({
   eventType: z.enum(MANUAL_EVENT_TYPES, { error: "Choose an event type" }),
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the event date"),
   description: z.string().trim().min(3, "Describe what happened").max(4000),
   relatedReference: z.string().trim().max(120).nullish().transform((v) => v || null),
+  /** Optional: the operational status the asset is in after this event (e.g. breakdown → out of service). */
+  setStatus: z
+    .enum(EVENT_STATUSES)
+    .or(z.literal(""))
+    .nullish()
+    .transform((v) => v || null),
 });
 
 export async function addLifecycleEvent(db: DbOrTx, actor: Actor, assetId: string, input: unknown, ip?: string | null) {
@@ -330,7 +339,30 @@ export async function addLifecycleEvent(db: DbOrTx, actor: Actor, assetId: strin
   if (e.eventDate > todayIso()) throw invalid("Event date cannot be in the future", { eventDate: ["Event date cannot be in the future"] });
   const asset = await getAssetRow(db, actor, assetId);
   if (asset.archivedAt) throw conflict("Cannot add events to an archived asset");
-  const row = await recordEvent(db, actor, { assetId, ...e, approvalRequired: NEEDS_APPROVAL.includes(e.eventType) });
+  const { setStatus, ...ev } = e;
+  const statusChange = setStatus && setStatus !== asset.operationalStatus ? { from: asset.operationalStatus, to: setStatus } : null;
+  const row = await recordEvent(db, actor, {
+    assetId,
+    ...ev,
+    details: statusChange ? { field: "operationalStatus", ...statusChange } : undefined,
+    approvalRequired: NEEDS_APPROVAL.includes(e.eventType),
+  });
+  if (statusChange) {
+    // Recorded on the event itself, so no separate "status changed" entry; the asset row and audit still move.
+    await db
+      .update(assets)
+      .set({ operationalStatus: statusChange.to, version: asset.version + 1, updatedBy: actor.userId, updatedAt: new Date() })
+      .where(eq(assets.id, assetId));
+    await audit(db, actor, {
+      action: "asset.update",
+      entityType: "asset",
+      entityId: assetId,
+      summary: `Operational status of ${asset.assetCode} set to ${label(OPERATIONAL_STATUS, statusChange.to)} with "${LIFECYCLE_EVENT[e.eventType]}"`,
+      changes: { operationalStatus: statusChange },
+      meta: { source: "lifecycle_event", eventId: row.id },
+      ip,
+    });
+  }
   await audit(db, actor, {
     action: "lifecycle_event.create",
     entityType: "asset",

@@ -13,10 +13,14 @@ export const metadata = { title: "Asset Register" };
 
 type SP = Record<string, string | string[] | undefined>;
 
-/** Last three levels (e.g. Building › Floor › Room); the full path is in the tooltip. */
+/**
+ * Property first, then the last two levels ("Marina Heights › … › Basement 1 › Pump room").
+ * The client and contract levels are the same on almost every row, so they are left to the tooltip.
+ */
 const shortLoc = (l: string) => {
   const parts = l.split(" › ");
-  return parts.length > 3 ? `… › ${parts.slice(-3).join(" › ")}` : l;
+  const rest = parts.length > 3 ? parts.slice(2) : parts;
+  return rest.length > 3 ? `${rest[0]} › … › ${rest.slice(-2).join(" › ")}` : rest.join(" › ");
 };
 
 export default async function AssetsPage({ searchParams }: { searchParams: Promise<SP> }) {

@@ -20,6 +20,20 @@ The `migrate` service applies migrations and seeds the organisation, the default
 hierarchy, the 10 starter roles and the first super administrator, then exits. The admin must change
 their password at first sign-in. The database is not published to the host.
 
+### Troubleshooting first start
+
+Run `docker compose logs migrate` to see why the app did not start. The `migrate` step checks
+your `.env` first and explains the usual problems in plain words:
+
+| Message | Cause | Fix |
+|---|---|---|
+| `SEED_ADMIN_PASSWORD in .env is not accepted` | Shorter than 10 characters, or no letter or no number | Fix `.env`, then `docker compose up -d --build`. Nothing was created, no reset needed |
+| `SEED_ADMIN_PASSWORD is empty and there are no users yet` | No first admin would exist, so nobody could sign in | Set it, then `docker compose up -d --build` |
+| `The database rejected the password (28P01)` | `POSTGRES_PASSWORD` was changed after the first start. PostgreSQL keeps the password from when its volume was created | Put the original value back, **or** start over with an empty database: `docker compose down -v` (deletes all portal data) then `docker compose up -d --build` |
+| Sign-in says the password is wrong | The admin is created only once. Changing `SEED_ADMIN_PASSWORD` later has no effect | Use the password from the first start. If it is lost and there is no other admin, `docker compose down -v` and start again (only before real data is loaded) |
+
+Avoid `$` in `.env` values: Docker Compose reads it as a variable unless written as `$$`.
+
 ## Local development
 
 ```bash
@@ -36,7 +50,7 @@ npm run dev
 | `npm run db:seed` | Idempotent bootstrap (org, levels, roles, first admin, optional demo data) |
 | `npm run typecheck` | TypeScript strict check |
 | `npm test` | Unit + integration tests. Integration tests **wipe** `TEST_DATABASE_URL` (must contain "test") |
-| `npm run test:smoke` | 20-step browser test against a running, freshly seeded server (`BASE_URL`, `ADMIN_PASSWORD`, `CHROME_PATH`) |
+| `npm run test:smoke` | 20-step browser test against a running server seeded fresh with `SEED_DEMO_DATA=true` (`BASE_URL`, `ADMIN_PASSWORD`, `CHROME_PATH`) |
 
 ## Environment variables
 

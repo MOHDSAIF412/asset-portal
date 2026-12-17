@@ -7,6 +7,8 @@ import { type Actor, assertCan, canSeePath } from "@/server/actor";
 import { audit } from "@/server/audit";
 import { AppError, conflict, invalid, notFound, toAppError } from "@/server/errors";
 import { codePaths } from "./locations";
+import { resolveClassification } from "./categories";
+import { validateCustomFields } from "@/server/validation/asset";
 import { createAsset, findDuplicates, listAssetsForExport, prepareAsset, updateAsset, type ListQuery } from "./assets";
 import {
   CONDITION,
@@ -226,7 +228,7 @@ function rowToPayload(actor: Actor, data: Record<string, string>, lk: Lookups) {
   const disc = ref(lk.discByCode, "disciplineCode", "Discipline Code");
   const locPath = (p.locationPath as string | undefined)?.split("/").map((s) => s.trim()).filter(Boolean).join("/");
   const loc = locPath ? lk.locByCodePath.get(locPath.toUpperCase()) : undefined;
-  if (locPath && !loc) errors.push(`Location Path "${p.locationPath}" does not exist`);
+  if (locPath && !loc) errors.push(`Location Path "${p.locationPath}" does not exist${suggestLocation(lk.locByCodePath, locPath)}`);
   else if (loc && !canSeePath(actor, loc.path)) errors.push(`Location Path "${p.locationPath}" is outside your assigned sites`);
   const parentId = ref(lk.assetByCode, "parentAssetCode", "Parent Asset Code");
   let existingId: string | undefined;
@@ -251,6 +253,20 @@ function rowToPayload(actor: Actor, data: Record<string, string>, lk: Lookups) {
   if (parentId) payload.parentAssetId = parentId;
   if (Object.keys(custom).length) payload.customFields = custom;
   return { payload, errors, existingId, present };
+}
+
+/** Points at the deepest part of a wrong path that does exist, and the codes available under it. */
+function suggestLocation(map: Map<string, unknown>, path: string) {
+  const segs = path.toUpperCase().split("/");
+  for (let n = segs.length - 1; n >= 0; n--) {
+    const prefix = segs.slice(0, n).join("/");
+    if (n > 0 && !map.has(prefix)) continue;
+    const kids = [...map.keys()].filter((k) => (n === 0 ? !k.includes("/") : k.startsWith(prefix + "/") && !k.slice(prefix.length + 1).includes("/"))).map((k) => k.split("/").pop());
+    if (!kids.length) return "";
+    const list = kids.slice(0, 12).join(", ") + (kids.length > 12 ? ", …" : "");
+    return n === 0 ? `. Top-level codes are: ${list}` : `. "${prefix}" exists; the codes under it are: ${list}`;
+  }
+  return "";
 }
 
 /** For updates, unchanged/blank cells keep the existing value; only filled cells overwrite. */
@@ -298,6 +314,21 @@ export async function previewImport(db: DbOrTx, actor: Actor, fileName: string, 
     const warnings: string[] = [];
     if (existingId && !actor.permissions.has("assets:edit")) errors.push("You don't have permission to update existing assets");
     if (!existingId && !actor.permissions.has("assets:create")) errors.push("You don't have permission to create assets");
+    if (errors.length && payload.categoryId) {
+      // Other columns already failed, so the full check below won't run. Still report the
+      // technical fields now so the user fixes everything in one round, not two.
+      try {
+        const cls = await resolveClassification(db, actor.orgId, {
+          categoryId: payload.categoryId as string,
+          subcategoryId: (payload.subcategoryId as string) ?? null,
+          typeId: (payload.typeId as string) ?? null,
+        });
+        const cf = validateCustomFields(cls.fields, (payload.customFields as Record<string, unknown>) ?? {});
+        for (const [k, m] of Object.entries(cf.errors)) errors.push(`${CF_PREFIX}${k}: ${m}`);
+      } catch {
+        /* category mismatch is reported by the full check once the other errors are fixed */
+      }
+    }
     if (!errors.length) {
       try {
         let candidate = payload;

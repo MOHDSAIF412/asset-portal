@@ -283,6 +283,29 @@ describe("A6 lifecycle timeline", () => {
   });
 });
 
+describe("A6b events can set the operational status", () => {
+  it("a breakdown takes the asset out of service and the repair puts it back, with audit", async () => {
+    const a = await createAsset(db, admin, baseAsset(f, { name: "Lift with breakdown", customFields: { airflow_ls: 1 } }));
+    const tech = await actorFor((await makeUser(orgId, "technician", { scopes: [f.siteA.id] })).id);
+    const ev = await addLifecycleEvent(db, tech, a.id, { eventType: "breakdown_reported", eventDate: "2026-12-10", description: "Stuck at L7", setStatus: "out_of_service" });
+    expect(ev.details).toEqual({ field: "operationalStatus", from: "in_service", to: "out_of_service" });
+    let [row] = await db.select().from(assets).where(eq(assets.id, a.id));
+    expect(row.operationalStatus).toBe("out_of_service");
+    expect(row.version).toBe(2);
+    await addLifecycleEvent(db, tech, a.id, { eventType: "repair_completed", eventDate: "2026-12-11", description: "Board replaced", setStatus: "in_service" });
+    [row] = await db.select().from(assets).where(eq(assets.id, a.id));
+    expect(row.operationalStatus).toBe("in_service");
+    const logs = await db.select().from(auditLogs).where(eq(auditLogs.entityId, a.id));
+    expect(logs.filter((l) => l.action === "asset.update").map((l) => l.changes)).toContainEqual({ operationalStatus: { from: "out_of_service", to: "in_service" } });
+    // Disposal and decommissioning can't be set this way; they need the approved flow.
+    expect(await code(addLifecycleEvent(db, tech, a.id, { eventType: "note", eventDate: "2026-12-11", description: "try", setStatus: "disposed" }))).toBe("validation_error");
+    // A blank choice leaves the status alone.
+    await addLifecycleEvent(db, tech, a.id, { eventType: "note", eventDate: "2026-12-11", description: "just a note", setStatus: "" });
+    [row] = await db.select().from(assets).where(eq(assets.id, a.id));
+    expect(row.version).toBe(3);
+  });
+});
+
 describe("A7 audit log", () => {
   it("records who changed what, field by field, and is immutable", async () => {
     const a = await createAsset(db, admin, baseAsset(f, { name: "Audited", serialNumber: "AUD-1", customFields: { airflow_ls: 1 } }));
@@ -329,6 +352,18 @@ describe("A8 import with preview, errors, duplicates and re-import", () => {
     // Re-importing the same file now flags the duplicate against the register.
     const again = await previewImport(db, admin, "assets.csv", Buffer.from(header + "Imported AHU 1,HVAC,HVAC-AHU,CL1/PRJ1/SITEA/RA1,Maintainable,PPM,Yes,Monthly,ImpCo,IMP-1,01/03/2015,Good,3000\n"));
     expect(again.rows[0].errors.join(" ")).toMatch(/Possible duplicate of TST-/);
+  });
+  it("reports every problem in a row in one pass and suggests the right location code", async () => {
+    const batch = await previewImport(
+      db,
+      admin,
+      "one-pass.csv",
+      Buffer.from(header + "No airflow,HVAC,HVAC-AHU,CL1/PRJ1/SITEA/RA9,Maintainable,PPM,Yes,Monthly,X,ONE-1,31/02/2020,Good,\n"),
+    );
+    const msg = batch.rows[0].errors.join(" | ");
+    expect(msg).toMatch(/not a date/);
+    expect(msg).toMatch(/cf:airflow_ls: .*required/);
+    expect(msg).toMatch(/"CL1\/PRJ1\/SITEA" exists; the codes under it are: .*RA1/);
   });
   it("exported files round-trip: edit a cell and re-import to correct data", async () => {
     const a = await createAsset(db, admin, baseAsset(f, { name: "Round trip", serialNumber: "RT-1", customFields: { airflow_ls: 10 } }));
