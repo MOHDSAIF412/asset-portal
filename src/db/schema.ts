@@ -1,0 +1,488 @@
+import {
+  pgTable,
+  pgEnum,
+  uuid,
+  text,
+  varchar,
+  integer,
+  boolean,
+  timestamp,
+  date,
+  numeric,
+  jsonb,
+  primaryKey,
+  uniqueIndex,
+  unique,
+  index,
+  check,
+  doublePrecision,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+
+/* ------------------------------------------------------------------ */
+/* Controlled vocabularies. Each classification is its own column:     */
+/* they are never merged into a single "status".                       */
+/* ------------------------------------------------------------------ */
+
+export const maintenanceClassEnum = pgEnum("maintenance_class", ["maintainable", "non_maintainable"]);
+export const operationalStatusEnum = pgEnum("operational_status", [
+  "in_service",
+  "standby",
+  "under_repair",
+  "out_of_service",
+  "decommissioned",
+  "disposed",
+  "lost",
+]);
+export const conditionEnum = pgEnum("physical_condition", [
+  "excellent",
+  "good",
+  "fair",
+  "poor",
+  "critical",
+  "not_assessed",
+]);
+export const criticalityEnum = pgEnum("criticality", ["critical", "high", "medium", "low"]);
+export const lifecycleStageEnum = pgEnum("lifecycle_stage", [
+  "planned",
+  "acquired",
+  "installed",
+  "commissioned",
+  "operational",
+  "refurbished",
+  "replaced",
+  "decommissioned",
+  "disposed",
+]);
+export const maintenanceStrategyEnum = pgEnum("maintenance_strategy", [
+  "ppm",
+  "condition_based",
+  "run_to_failure",
+  "statutory",
+  "none",
+]);
+export const ownershipEnum = pgEnum("asset_ownership", ["client", "company", "leased", "landlord", "tenant", "other"]);
+export const userStatusEnum = pgEnum("user_status", ["invited", "active", "inactive"]);
+export const tokenPurposeEnum = pgEnum("token_purpose", ["invite", "reset"]);
+export const fieldTypeEnum = pgEnum("custom_field_type", ["text", "number", "date", "select", "boolean"]);
+export const categoryLevelEnum = pgEnum("category_level", ["category", "subcategory", "type"]);
+export const lifecycleEventTypeEnum = pgEnum("lifecycle_event_type", [
+  "created",
+  "acquired",
+  "received",
+  "installed",
+  "commissioned",
+  "location_changed",
+  "ownership_changed",
+  "status_changed",
+  "condition_assessed",
+  "ppm_completed",
+  "breakdown_reported",
+  "repair_completed",
+  "component_replaced",
+  "refurbished",
+  "warranty_renewed",
+  "warranty_expired",
+  "temporarily_decommissioned",
+  "permanently_decommissioned",
+  "replaced",
+  "disposed",
+  "archived",
+  "restored",
+  "note",
+]);
+export const importStatusEnum = pgEnum("import_status", ["previewed", "committed", "discarded"]);
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+/* ------------------------------------------------------------------ */
+/* Organisation and configurable location hierarchy                    */
+/* ------------------------------------------------------------------ */
+
+export const organizations = pgTable("organizations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  code: varchar("code", { length: 20 }).notNull().unique(),
+  name: text("name").notNull(),
+  assetCodePrefix: varchar("asset_code_prefix", { length: 10 }).notNull().default("AST"),
+  nextAssetSeq: integer("next_asset_seq").notNull().default(1),
+  defaultCurrency: varchar("default_currency", { length: 3 }).notNull().default("AED"),
+  ...timestamps,
+});
+
+/** Levels below Organisation (Client, Project, Site ...). Admins can rename, add or deactivate them. */
+export const locationLevels = pgTable(
+  "location_levels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    name: text("name").notNull(),
+    depth: integer("depth").notNull(),
+    allowAssets: boolean("allow_assets").notNull().default(true),
+    active: boolean("active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("location_levels_org_depth_uq").on(t.orgId, t.depth)],
+);
+
+export const locationNodes = pgTable(
+  "location_nodes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    levelId: uuid("level_id").notNull().references(() => locationLevels.id),
+    parentId: uuid("parent_id").references((): AnyPgColumn => locationNodes.id),
+    /** Materialised path of ids, e.g. "/<client>/<project>/<self>/". Used for scope checks. */
+    path: text("path").notNull(),
+    code: varchar("code", { length: 40 }).notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    gpsLat: doublePrecision("gps_lat"),
+    gpsLng: doublePrecision("gps_lng"),
+    active: boolean("active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [
+    unique("location_nodes_sibling_code_uq").on(t.orgId, t.parentId, t.code).nullsNotDistinct(),
+    index("location_nodes_path_idx").on(t.path),
+    index("location_nodes_parent_idx").on(t.parentId),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Categories, disciplines, custom fields                              */
+/* ------------------------------------------------------------------ */
+
+export const disciplines = pgTable(
+  "disciplines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    code: varchar("code", { length: 20 }).notNull(),
+    name: text("name").notNull(),
+    active: boolean("active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("disciplines_org_code_uq").on(t.orgId, t.code)],
+);
+
+export const assetCategories = pgTable(
+  "asset_categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    parentId: uuid("parent_id").references((): AnyPgColumn => assetCategories.id),
+    level: categoryLevelEnum("level").notNull(),
+    code: varchar("code", { length: 30 }).notNull(),
+    name: text("name").notNull(),
+    disciplineId: uuid("discipline_id").references(() => disciplines.id),
+    defaultUsefulLifeYears: numeric("default_useful_life_years", { precision: 5, scale: 1, mode: "number" }),
+    active: boolean("active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("asset_categories_org_code_uq").on(t.orgId, t.code)],
+);
+
+/** Category-specific technical fields. Apply to the category and everything beneath it. */
+export const categoryFields = pgTable(
+  "category_fields",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    categoryId: uuid("category_id").notNull().references(() => assetCategories.id),
+    key: varchar("key", { length: 40 }).notNull(),
+    label: text("label").notNull(),
+    fieldType: fieldTypeEnum("field_type").notNull(),
+    unit: varchar("unit", { length: 20 }),
+    options: jsonb("options").$type<string[]>(),
+    required: boolean("required").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("category_fields_cat_key_uq").on(t.categoryId, t.key)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Users, sessions, roles, permissions, scopes                         */
+/* ------------------------------------------------------------------ */
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    /** The assigned User ID people log in with. Stored lower-case. */
+    userCode: varchar("user_code", { length: 40 }).notNull(),
+    employeeId: varchar("employee_id", { length: 40 }),
+    email: varchar("email", { length: 254 }),
+    fullName: text("full_name").notNull(),
+    jobTitle: text("job_title"),
+    passwordHash: text("password_hash"),
+    status: userStatusEnum("status").notNull().default("invited"),
+    /** When true the user is not limited to specific locations. */
+    allLocations: boolean("all_locations").notNull().default(false),
+    failedLoginCount: integer("failed_login_count").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    mustChangePassword: boolean("must_change_password").notNull().default(false),
+    lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("users_user_code_uq").on(sql`lower(${t.userCode})`),
+    uniqueIndex("users_employee_id_uq").on(sql`lower(${t.employeeId})`),
+    uniqueIndex("users_email_uq").on(sql`lower(${t.email})`),
+  ],
+);
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    /** SHA-256 of the session token. The raw token only ever lives in the user's cookie. */
+    id: varchar("id", { length: 64 }).primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    ip: varchar("ip", { length: 64 }),
+    userAgent: text("user_agent"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
+export const userTokens = pgTable("user_tokens", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  purpose: tokenPurposeEnum("purpose").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const roles = pgTable(
+  "roles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    code: varchar("code", { length: 40 }).notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    isSystem: boolean("is_system").notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("roles_org_code_uq").on(t.orgId, t.code)],
+);
+
+export const rolePermissions = pgTable(
+  "role_permissions",
+  {
+    roleId: uuid("role_id").notNull().references(() => roles.id),
+    module: varchar("module", { length: 40 }).notNull(),
+    action: varchar("action", { length: 20 }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.roleId, t.module, t.action] })],
+);
+
+export const userRoles = pgTable(
+  "user_roles",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id),
+    roleId: uuid("role_id").notNull().references(() => roles.id),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.roleId] })],
+);
+
+export const userScopes = pgTable(
+  "user_scopes",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id),
+    locationId: uuid("location_id").notNull().references(() => locationNodes.id),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.locationId] })],
+);
+
+/* ------------------------------------------------------------------ */
+/* Asset master record                                                 */
+/* ------------------------------------------------------------------ */
+
+const money = (name: string) => numeric(name, { precision: 14, scale: 2, mode: "number" });
+
+export const assets = pgTable(
+  "assets",
+  {
+    // Identification
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    assetCode: varchar("asset_code", { length: 40 }).notNull(),
+    qrRef: varchar("qr_ref", { length: 80 }),
+    legacyId: varchar("legacy_id", { length: 80 }),
+    assetTag: varchar("asset_tag", { length: 80 }),
+    name: text("name").notNull(),
+    description: text("description"),
+    categoryId: uuid("category_id").notNull().references(() => assetCategories.id),
+    subcategoryId: uuid("subcategory_id").references(() => assetCategories.id),
+    typeId: uuid("type_id").references(() => assetCategories.id),
+    disciplineId: uuid("discipline_id").references(() => disciplines.id),
+    parentAssetId: uuid("parent_asset_id").references((): AnyPgColumn => assets.id),
+    isCriticalEquipment: boolean("is_critical_equipment").notNull().default(false),
+
+    // Location (denormalised path drives location-scoped access checks)
+    locationId: uuid("location_id").notNull().references(() => locationNodes.id),
+    locationPath: text("location_path").notNull(),
+    locationDetail: text("location_detail"),
+    gpsLat: doublePrecision("gps_lat"),
+    gpsLng: doublePrecision("gps_lng"),
+
+    // Technical
+    manufacturer: text("manufacturer"),
+    brand: text("brand"),
+    modelNumber: text("model_number"),
+    serialNumber: text("serial_number"),
+    capacity: text("capacity"),
+    rating: text("rating"),
+    powerSupply: text("power_supply"),
+    technicalSpecs: text("technical_specs"),
+    installationDetails: text("installation_details"),
+    operatingParameters: text("operating_parameters"),
+    meterType: text("meter_type"),
+    customFields: jsonb("custom_fields").$type<Record<string, unknown>>().notNull().default({}),
+
+    // Procurement and ownership
+    supplier: text("supplier"),
+    purchaseOrderNo: varchar("purchase_order_no", { length: 60 }),
+    procurementDate: date("procurement_date"),
+    purchaseCost: money("purchase_cost"),
+    currency: varchar("currency", { length: 3 }).notNull().default("AED"),
+    installationCost: money("installation_cost"),
+    commissioningCost: money("commissioning_cost"),
+    ownership: ownershipEnum("ownership"),
+    responsibleDepartment: text("responsible_department"),
+    responsibleTeam: text("responsible_team"),
+    assignedContractor: text("assigned_contractor"),
+
+    // Dates and useful life
+    acquisitionDate: date("acquisition_date"),
+    installationDate: date("installation_date"),
+    commissioningDate: date("commissioning_date"),
+    inServiceDate: date("in_service_date"),
+    usefulLifeYears: numeric("useful_life_years", { precision: 5, scale: 1, mode: "number" }),
+    expectedReplacementDate: date("expected_replacement_date"),
+    warrantyStartDate: date("warranty_start_date"),
+    warrantyExpiryDate: date("warranty_expiry_date"),
+    decommissioningDate: date("decommissioning_date"),
+    disposalDate: date("disposal_date"),
+
+    // Maintenance classification
+    maintenanceClass: maintenanceClassEnum("maintenance_class").notNull(),
+    maintenanceStrategy: maintenanceStrategyEnum("maintenance_strategy").notNull().default("none"),
+    ppmRequired: boolean("ppm_required").notNull().default(false),
+    maintenanceFrequency: varchar("maintenance_frequency", { length: 40 }),
+    maintenanceResponsibility: text("maintenance_responsibility"),
+    maintenanceContractor: text("maintenance_contractor"),
+    serviceContractRef: varchar("service_contract_ref", { length: 80 }),
+
+    // Status (separate fields, by design)
+    operationalStatus: operationalStatusEnum("operational_status").notNull().default("in_service"),
+    condition: conditionEnum("condition").notNull().default("not_assessed"),
+    criticality: criticalityEnum("criticality").notNull().default("medium"),
+    lifecycleStage: lifecycleStageEnum("lifecycle_stage").notNull().default("operational"),
+
+    // Record control
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedReason: text("archived_reason"),
+    version: integer("version").notNull().default(1),
+    createdBy: uuid("created_by").references(() => users.id),
+    updatedBy: uuid("updated_by").references(() => users.id),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("assets_org_code_uq").on(t.orgId, t.assetCode),
+    index("assets_location_path_idx").on(t.locationPath),
+    index("assets_category_idx").on(t.categoryId),
+    index("assets_serial_idx").on(sql`lower(${t.serialNumber})`),
+    index("assets_legacy_idx").on(t.legacyId),
+    index("assets_tag_idx").on(t.assetTag),
+    // Non-maintainable assets never get planned maintenance unless explicitly configured.
+    check(
+      "assets_nonmaint_no_ppm",
+      sql`${t.maintenanceClass} = 'maintainable' OR (${t.ppmRequired} = false AND ${t.maintenanceStrategy} IN ('none','run_to_failure'))`,
+    ),
+    check("assets_not_own_parent", sql`${t.parentAssetId} IS NULL OR ${t.parentAssetId} <> ${t.id}`),
+    check("assets_useful_life_positive", sql`${t.usefulLifeYears} IS NULL OR ${t.usefulLifeYears} > 0`),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Lifecycle timeline and audit log (append-only, enforced by triggers) */
+/* ------------------------------------------------------------------ */
+
+export const lifecycleEvents = pgTable(
+  "lifecycle_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    assetId: uuid("asset_id").notNull().references(() => assets.id),
+    eventType: lifecycleEventTypeEnum("event_type").notNull(),
+    eventDate: date("event_date").notNull(),
+    description: text("description").notNull(),
+    details: jsonb("details").$type<Record<string, unknown>>(),
+    recordedBy: uuid("recorded_by").references(() => users.id),
+    approvalRequired: boolean("approval_required").notNull().default(false),
+    approvedBy: uuid("approved_by").references(() => users.id),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    relatedReference: varchar("related_reference", { length: 120 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("lifecycle_events_asset_idx").on(t.assetId, t.eventDate)],
+);
+
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").references(() => organizations.id),
+    actorId: uuid("actor_id").references(() => users.id),
+    action: varchar("action", { length: 60 }).notNull(),
+    entityType: varchar("entity_type", { length: 40 }).notNull(),
+    entityId: varchar("entity_id", { length: 64 }),
+    summary: text("summary"),
+    changes: jsonb("changes").$type<Record<string, { from: unknown; to: unknown }>>(),
+    meta: jsonb("meta").$type<Record<string, unknown>>(),
+    ip: varchar("ip", { length: 64 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("audit_logs_entity_idx").on(t.entityType, t.entityId),
+    index("audit_logs_created_idx").on(t.createdAt),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Import batches (preview → commit, with a downloadable error report)  */
+/* ------------------------------------------------------------------ */
+
+export type ImportRowResult = {
+  row: number;
+  data: Record<string, string>;
+  errors: string[];
+  warnings: string[];
+  assetId?: string;
+  assetCode?: string;
+};
+
+export const importBatches = pgTable("import_batches", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id),
+  createdBy: uuid("created_by").notNull().references(() => users.id),
+  fileName: text("file_name").notNull(),
+  status: importStatusEnum("status").notNull().default("previewed"),
+  totalRows: integer("total_rows").notNull(),
+  validRows: integer("valid_rows").notNull(),
+  invalidRows: integer("invalid_rows").notNull(),
+  committedRows: integer("committed_rows").notNull().default(0),
+  rows: jsonb("rows").$type<ImportRowResult[]>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  committedAt: timestamp("committed_at", { withTimezone: true }),
+});
