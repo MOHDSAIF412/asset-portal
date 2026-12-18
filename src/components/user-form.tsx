@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useState } from "react";
-import { inviteUserAction, updateUserAction, resetLinkAction, setActiveAction, unlockAction } from "@/app/actions/admin";
+import { inviteUserAction, updateUserAction, resetLinkAction, setActiveAction, unlockAction, resetMfaAction } from "@/app/actions/admin";
 import { ConfirmAction, FormMessage, Submit, TextInput } from "./forms";
 import { Alert, Button, Card, Field, inputClass } from "./ui";
 
@@ -90,7 +90,7 @@ export function UserForm({ user, roles, locations, canGrantAll, contractors = []
   );
 }
 
-export function UserAdminActions({ id, status, locked, canManage }: { id: string; status: string; locked: boolean; canManage: boolean }) {
+export function UserAdminActions({ id, status, locked, canManage, mfaEnabled = false }: { id: string; status: string; locked: boolean; canManage: boolean; mfaEnabled?: boolean }) {
   const [state, action] = useActionState(resetLinkAction, {});
   return (
     <div className="space-y-3">
@@ -102,6 +102,7 @@ export function UserAdminActions({ id, status, locked, canManage }: { id: string
           </form>
         )}
         {locked && <ConfirmAction action={unlockAction} label="Unlock account" variant="secondary" title="Unlock this account?" body="Clears the failed-login lockout." confirmLabel="Unlock" hidden={{ id }} />}
+        {mfaEnabled && <ConfirmAction action={resetMfaAction} label="Switch off two-factor" variant="secondary" title="Switch off two-factor sign-in?" body="Use this when they have lost their authenticator and recovery codes. Their sessions are signed out and they sign in with the password alone until they set it up again." confirmLabel="Switch off" hidden={{ id }} />}
         {canManage && status === "active" && <ConfirmAction action={setActiveAction} label="Deactivate" title="Deactivate this user?" body="They are signed out immediately and can't sign in until reactivated. Their history is kept." confirmLabel="Deactivate" hidden={{ id, active: "false" }} />}
         {canManage && status === "inactive" && <ConfirmAction action={setActiveAction} label="Reactivate" variant="secondary" title="Reactivate this user?" body="They can sign in again with their existing password." confirmLabel="Reactivate" hidden={{ id, active: "true" }} />}
       </div>

@@ -13,6 +13,7 @@ const NAV: { section: string; items: { href: string; label: string; perm: Permis
     { href: "/", label: "Dashboard", perm: "dashboard:view" },
     { href: "/assets", label: "Asset Register", perm: "assets:view" },
     { href: "/assets/import", label: "Import & Export", perm: "import_export:view" },
+    { href: "/reports", label: "Reports", perm: "reports:view" },
   ],
   },
   {
@@ -41,6 +42,7 @@ const NAV: { section: string; items: { href: string; label: string; perm: Permis
     { href: "/admin/users", label: "Users", perm: "users:view" },
     { href: "/admin/roles", label: "Roles & Permissions", perm: "users:view" },
     { href: "/admin/audit", label: "Audit Log", perm: "audit:view" },
+    { href: "/admin/integrations", label: "API & Integrations", perm: "integrations:view" },
     { href: "/admin/lifecycle", label: "Lifecycle Settings", perm: "settings:manage" },
     { href: "/admin/maintenance", label: "Maintenance Settings", perm: "settings:manage" },
     { href: "/admin/financials", label: "Financial Settings", perm: "settings:manage" },
@@ -106,6 +108,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <p className="mt-1 text-xs text-muted">{actor.allLocations ? "Access: all locations" : `Access: ${actor.scopePaths.length} assigned location(s)`}</p>
               <div className="mt-3 border-t border-line pt-2">
                 <Link href="/account/password" className="block rounded px-2 py-1.5 hover:bg-slate-100">Change password</Link>
+                <Link href="/account/security" className="block rounded px-2 py-1.5 hover:bg-slate-100">Security and notifications</Link>
                 <form action={logoutAction}>
                   <button className="w-full rounded px-2 py-1.5 text-left hover:bg-slate-100">Sign out</button>
                 </form>

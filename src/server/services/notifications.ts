@@ -4,14 +4,16 @@ import { locationNodes, notifications, rolePermissions, userRoles, users, userSc
 import type { DbOrTx } from "@/server/db";
 import type { Actor } from "@/server/actor";
 import type { Permission } from "@/lib/permissions";
+import { queueNotificationEmails } from "./email";
 
 export type NewNotification = { kind: string; title: string; body?: string | null; link?: string | null };
 
-/** In-app notifications. Email delivery arrives with SMTP in Phase 5; until then the bell is the channel. */
+/** In-app notification (the bell), plus an email copy for users who want one when SMTP is set up. */
 export async function notify(db: DbOrTx, orgId: string, userIds: (string | null | undefined)[], n: NewNotification) {
   const ids = [...new Set(userIds.filter((x): x is string => Boolean(x)))];
   if (!ids.length) return;
   await db.insert(notifications).values(ids.map((userId) => ({ orgId, userId, kind: n.kind, title: n.title, body: n.body ?? null, link: n.link ?? null })));
+  await queueNotificationEmails(db, orgId, ids, n);
 }
 
 /**

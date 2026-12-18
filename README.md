@@ -69,7 +69,13 @@ All server-side; nothing is exposed to the browser. See `.env.example`.
 | `STORAGE_DRIVER` | `local` (default) or `s3`: where documents and photos are kept |
 | `STORAGE_DIR` | Folder for `local` storage (Docker Compose: the `uploads` volume) |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE` | `s3` storage. Leave `S3_ENDPOINT` empty for AWS S3 |
+| `APP_SECRET` | 32+ random characters. Encrypts two-factor and webhook secrets; both features stay off without it. Keep a copy outside the server |
+| `MFA_ISSUER` | Name shown in authenticator apps (default "Asset Portal") |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS_REJECT_UNAUTHORIZED` | Outgoing email. Nothing is sent until `SMTP_HOST` and `SMTP_FROM` are set |
+| `WEBHOOK_ALLOW_HTTP`, `WEBHOOK_ALLOW_PRIVATE` | `true` to allow plain http or internal addresses for webhooks (testing, on-site CAFM) |
+| `JOBS_INLINE`, `JOBS_INTERVAL_SECONDS` | The web server sends queued webhooks and emails every 15 s; `JOBS_INLINE=false` if cron runs `npm run jobs:dispatch` instead |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `APP_PORT` | Docker Compose only |
+| `BACKUP_INTERVAL_HOURS`, `BACKUP_KEEP_DAYS`, `BACKUP_HOST_DIR` | Docker Compose `backup` service |
 
 ## Architecture
 
@@ -148,16 +154,35 @@ Approvals inbox.
 - No privilege escalation: you can only grant roles and permissions you hold yourself; you can't change
   your own roles, scope or active status.
 - API writes require a same-origin `Origin` header (CSRF). Server actions get Next.js's built-in check.
+- Optional two-factor sign-in (TOTP, any authenticator app) with one-time recovery codes; wrong codes count
+  towards the lockout. Administrators can switch it off for a user who lost their phone (audited).
+- API keys (`Authorization: Bearer ap_…`) act as the user who made them, never more; read-only by default;
+  stored as SHA-256 only. Webhooks are HMAC-signed and refused for private network addresses.
 - Every important change writes an audit row with actor, time, IP and a field-level before/after diff.
+
+## Integrations
+
+**API.** Administration > API & Integrations > Create key. Send it as `Authorization: Bearer ap_…`:
+
+```bash
+curl -H "Authorization: Bearer ap_…" "https://portal.example.com/api/v1/reports/maintenance-cost?from=2026-01-01&to=2026-12-31"
+```
+
+`GET /api/v1/reports` lists the reports; `GET /api/v1/reports/:key` takes the same filters as the page.
+Power BI: Get data > Web > Advanced, add the `Authorization` header.
+
+**Webhooks.** Each POST carries `x-portal-event`, `x-portal-delivery` and
+`x-portal-signature: t=<unix time>,v1=<hex>`. Check it before trusting the body:
+
+```js
+const [, t, v1] = /^t=(\d+),v1=([0-9a-f]+)$/.exec(req.headers["x-portal-signature"]);
+const ok = crypto.timingSafeEqual(Buffer.from(v1, "hex"), crypto.createHmac("sha256", SECRET).update(`${t}.${rawBody}`).digest())
+  && Math.abs(Date.now() / 1000 - Number(t)) < 300;
+```
+
+Answer with any 2xx within 10 seconds. The same delivery can arrive twice; use `x-portal-delivery` to ignore repeats.
 
 ## Backup and restore
 
-```bash
-# Backup (daily cron recommended; keep copies off the server)
-docker compose exec -T db pg_dump -U portal -Fc portal > backup-$(date +%F).dump
-# Restore into an empty database
-docker compose exec -T db pg_restore -U portal -d portal --clean --if-exists < backup-YYYY-MM-DD.dump
-# Documents and photos (local storage): back up the uploads volume with the database
-docker compose run --rm --user root -v "$PWD":/backup --entrypoint tar app czf /backup/uploads-$(date +%F).tgz -C /app/data uploads
-```
-Test a restore at least quarterly. Automated backups and a tested runbook are part of Phase 5.
+Docker Compose runs a `backup` service: database and documents every 24 hours into `./backups`, kept 14
+days. Copy that folder off the server. Restore, testing and the non-Docker setup: [docs/BACKUP-RESTORE.md](docs/BACKUP-RESTORE.md).

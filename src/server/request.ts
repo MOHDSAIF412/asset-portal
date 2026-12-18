@@ -37,6 +37,14 @@ export async function setSessionCookie(token: string) {
     maxAge: SESSION_ABSOLUTE_DAYS * 86400,
   });
 }
+export const MFA_COOKIE = "fmp_mfa";
+export async function setMfaCookie(token: string) {
+  (await cookies()).set(MFA_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.COOKIE_SECURE === "true", path: "/", maxAge: 5 * 60 });
+}
+export const getMfaCookie = async () => (await cookies()).get(MFA_COOKIE)?.value ?? null;
+export async function clearMfaCookie() {
+  (await cookies()).delete(MFA_COOKIE);
+}
 export async function clearSessionCookie() {
   (await cookies()).delete(SESSION_COOKIE);
 }

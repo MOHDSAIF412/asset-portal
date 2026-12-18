@@ -28,8 +28,8 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
       />
       <div className="space-y-4">
         <Card title="Account">
-          <DL items={[["Last sign-in", dt(u.lastLoginAt)], ["Active sessions", String(u.activeSessions)], ["Password set", u.hasPassword ? "Yes" : "No"], ["Locked until", locked ? dt(u.lockedUntil) : null], ["Created", dt(u.createdAt)]]} />
-          {actor.permissions.has("users:edit") && !self && <div className="mt-4"><UserAdminActions id={u.id} status={u.status} locked={locked} canManage={actor.permissions.has("users:manage")} /></div>}
+          <DL items={[["Last sign-in", dt(u.lastLoginAt)], ["Active sessions", String(u.activeSessions)], ["Password set", u.hasPassword ? "Yes" : "No"], ["Two-factor sign-in", u.mfaEnabled ? "On" : "Off"], ["Locked until", locked ? dt(u.lockedUntil) : null], ["Created", dt(u.createdAt)]]} />
+          {actor.permissions.has("users:edit") && !self && <div className="mt-4"><UserAdminActions id={u.id} status={u.status} locked={locked} canManage={actor.permissions.has("users:manage")} mfaEnabled={u.mfaEnabled} /></div>}
           {self && <p className="mt-3 text-xs text-muted">This is your account. Another administrator must change your roles or access.</p>}
         </Card>
         {actor.permissions.has("users:edit") ? (

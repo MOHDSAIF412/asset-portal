@@ -40,6 +40,19 @@ services:
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
       S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      # Phase 5. APP_SECRET encrypts two-factor and webhook secrets; without it those features stay off.
+      APP_SECRET: ${APP_SECRET:-}
+      MFA_ISSUER: ${MFA_ISSUER:-Asset Portal}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_TLS_REJECT_UNAUTHORIZED: ${SMTP_TLS_REJECT_UNAUTHORIZED:-true}
+      WEBHOOK_ALLOW_HTTP: ${WEBHOOK_ALLOW_HTTP:-false}
+      WEBHOOK_ALLOW_PRIVATE: ${WEBHOOK_ALLOW_PRIVATE:-false}
+      JOBS_INLINE: ${JOBS_INLINE:-true}
     depends_on:
       db:
         condition: service_healthy
@@ -55,6 +68,31 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  # Database and document backups into ./backups on this computer (see docs/BACKUP-RESTORE.md).
+  # Copy that folder somewhere else as well: a backup on the same disk does not survive the disk.
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-portal}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-portal}
+      BACKUP_DIR: /backups
+      UPLOADS_DIR: /uploads
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
+      - uploads:/uploads
+      - ./scripts/backup.sh:/scripts/backup.sh:ro
+    # tr strips Windows line endings in case the script was checked out with CRLF.
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /scripts/backup.sh > /tmp/backup.sh && exec sh /tmp/backup.sh \"$$@\"", "backup"]
+    command: ["loop"]
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:

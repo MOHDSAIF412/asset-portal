@@ -9,9 +9,13 @@ export const SESSION_IDLE_HOURS = 12;
 export const SESSION_ABSOLUTE_DAYS = 7;
 export const INVITE_TTL_HOURS = 72;
 export const RESET_TTL_HOURS = 2;
+export const MFA_CHALLENGE_MINUTES = 5;
+type TokenPurpose = "invite" | "reset" | "mfa";
 
 export type LoginResult =
-  | { ok: true; token: string; userId: string; mustChangePassword: boolean }
+  | { ok: true; mfa: false; token: string; userId: string; mustChangePassword: boolean }
+  /** Password was right but the account uses two-factor sign-in: no session yet, only a 5-minute challenge. */
+  | { ok: true; mfa: true; challenge: string; userId: string }
   | { ok: false; reason: "invalid" | "locked" | "inactive" | "invited"; lockedUntil?: Date };
 
 /** Finds a user by assigned User ID, employee ID or email (all case-insensitive). */
@@ -52,9 +56,14 @@ export async function authenticate(
   if (user.status === "inactive") return { ok: false, reason: "inactive" };
   if (user.status === "invited") return { ok: false, reason: "invited" };
 
+  if (user.mfaEnabledAt) {
+    // The failure counter carries on into the code step, so guessing codes still ends in a lockout.
+    const challenge = await issueUserToken(db, user.id, "mfa", null, now);
+    return { ok: true, mfa: true, challenge, userId: user.id };
+  }
   await db.update(users).set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: now, updatedAt: now }).where(eq(users.id, user.id));
   const token = await createSession(db, user.id, input.ip, input.userAgent, now);
-  return { ok: true, token, userId: user.id, mustChangePassword: user.mustChangePassword };
+  return { ok: true, mfa: false, token, userId: user.id, mustChangePassword: user.mustChangePassword };
 }
 
 export async function createSession(db: DbOrTx, userId: string, ip?: string | null, userAgent?: string | null, now = new Date()) {
@@ -107,19 +116,19 @@ export async function revokeAllSessions(db: DbOrTx, userId: string, exceptToken?
     .where(exceptToken ? and(eq(sessions.userId, userId), sql`${sessions.id} <> ${sha256(exceptToken)}`) : eq(sessions.userId, userId));
 }
 
-export async function issueUserToken(db: DbOrTx, userId: string, purpose: "invite" | "reset", createdBy: string | null, now = new Date()) {
+export async function issueUserToken(db: DbOrTx, userId: string, purpose: TokenPurpose, createdBy: string | null, now = new Date()) {
   // Any older unused token for the same purpose stops working.
   await db
     .update(userTokens)
     .set({ usedAt: now })
     .where(and(eq(userTokens.userId, userId), eq(userTokens.purpose, purpose), isNull(userTokens.usedAt)));
   const raw = newToken();
-  const ttl = purpose === "invite" ? INVITE_TTL_HOURS : RESET_TTL_HOURS;
+  const ttl = purpose === "invite" ? INVITE_TTL_HOURS : purpose === "reset" ? RESET_TTL_HOURS : MFA_CHALLENGE_MINUTES / 60;
   await db.insert(userTokens).values({ id: sha256(raw), userId, purpose, createdBy, expiresAt: new Date(now.getTime() + ttl * 3600000) });
   return raw;
 }
 
-export async function peekUserToken(db: DbOrTx, raw: string, purpose: "invite" | "reset", now = new Date()) {
+export async function peekUserToken(db: DbOrTx, raw: string, purpose: TokenPurpose, now = new Date()) {
   const [t] = await db
     .select()
     .from(userTokens)
@@ -128,7 +137,7 @@ export async function peekUserToken(db: DbOrTx, raw: string, purpose: "invite" |
   return t ?? null;
 }
 
-export async function consumeUserToken(db: DbOrTx, raw: string, purpose: "invite" | "reset", now = new Date()) {
+export async function consumeUserToken(db: DbOrTx, raw: string, purpose: TokenPurpose, now = new Date()) {
   const t = await peekUserToken(db, raw, purpose, now);
   if (!t) return null;
   await db.update(userTokens).set({ usedAt: now }).where(eq(userTokens.id, t.id));
