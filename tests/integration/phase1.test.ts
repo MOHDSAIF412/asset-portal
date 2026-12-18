@@ -70,7 +70,7 @@ describe("A2 authentication", () => {
   it("deactivation blocks login and kills existing sessions", async () => {
     const u = await makeUser(orgId, "technician");
     const r = await authenticate(db, { identifier: u.userCode, password: PASSWORD });
-    if (!r.ok) throw new Error("login failed");
+    if (!r.ok || r.mfa) throw new Error("login failed");
     expect(await validateSession(db, r.token)).not.toBeNull();
     await setUserActive(db, admin, u.id, false);
     expect(await validateSession(db, r.token)).toBeNull();
@@ -79,7 +79,7 @@ describe("A2 authentication", () => {
   it("stores only a hash of the session token", async () => {
     const u = await makeUser(orgId, "technician");
     const r = await authenticate(db, { identifier: u.userCode, password: PASSWORD });
-    if (!r.ok) throw new Error();
+    if (!r.ok || r.mfa) throw new Error();
     const rows = await db.select().from(sessions).where(eq(sessions.userId, u.id));
     expect(rows[0].id).not.toBe(r.token);
     expect(rows[0].id).toHaveLength(64);
@@ -99,7 +99,7 @@ describe("A2 authentication", () => {
   it("admin-issued reset signs the user out and lets them set a new password", async () => {
     const u = await makeUser(orgId, "technician");
     const r = await authenticate(db, { identifier: u.userCode, password: PASSWORD });
-    if (!r.ok) throw new Error();
+    if (!r.ok || r.mfa) throw new Error();
     const { token, purpose } = await adminIssueReset(db, admin, u.id);
     expect(purpose).toBe("reset");
     expect(await validateSession(db, r.token)).toBeNull();

@@ -5,6 +5,10 @@
  */
 import { chromium, type Page } from "playwright-core";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { createHmac } from "node:crypto";
+import { SMTPServer } from "smtp-server";
+import { stepAt, totpAt } from "../../src/lib/totp";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3100";
 const ADMIN = process.env.ADMIN_USER ?? "admin";
@@ -14,17 +18,34 @@ const SHOTS = process.env.SHOTS_DIR ?? "/tmp/smoke-shots";
 mkdirSync(SHOTS, { recursive: true });
 
 let failures = 0;
+const watched: Page[] = [];
 const step = async (name: string, fn: () => Promise<void>) => {
   try {
     await fn();
     console.log(`  ✓ ${name}`);
   } catch (e) {
     failures++;
+    await Promise.all(watched.map((p, i) => p.screenshot({ path: `${SHOTS}/FAIL-${failures}-${i}.png`, fullPage: true }).catch(() => undefined)));
     console.log(`  ✗ ${name}\n      ${(e as Error).message.split("\n")[0]}`);
   }
 };
 const expectText = async (page: Page, text: string | RegExp) => {
   await page.getByText(text).filter({ visible: true }).first().waitFor({ timeout: 8000 });
+};
+// Phase 5 sinks: the server under test must run with SMTP_HOST=127.0.0.1 SMTP_PORT=$SMTP_SINK_PORT,
+// WEBHOOK_ALLOW_HTTP=true, WEBHOOK_ALLOW_PRIVATE=true and an APP_SECRET.
+const SMTP_SINK_PORT = Number(process.env.SMTP_SINK_PORT ?? 2525);
+const HOOK_PORT = Number(process.env.HOOK_SINK_PORT ?? 3199);
+const mails: string[] = [];
+const hooks: { headers: Record<string, string | string[] | undefined>; body: string }[] = [];
+const waitFor = async <T>(fn: () => T | undefined | null | false, ms = 40000): Promise<T> => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error("timed out waiting");
+    await new Promise((r) => setTimeout(r, 500));
+  }
 };
 const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 
@@ -39,6 +60,7 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", args: ["--no-sandbox"] });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
+  watched.push(page);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
 
@@ -448,6 +470,7 @@ async function main() {
   console.log("Financials, replacement, disposal (Phase 4)");
   const p3ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const p3 = await p3ctx.newPage();
+  watched.push(p3);
   p3.on("pageerror", (e) => errors.push(e.message));
   const assetIdByName = async (pg: Page, name: string) => {
     await pg.goto(`${BASE}/assets?q=${encodeURIComponent(name)}`);
@@ -600,6 +623,146 @@ async function main() {
     const w = await p3.request.post(`${BASE}/api/v1/assets/${genId}/financials`, { data: { entryType: "insurance", amount: 10, entryDate: "2026-01-01", description: "x" }, headers: { origin: BASE } });
     if (w.status() !== 403) throw new Error(`FM ledger write expected 403, got ${w.status()}`);
   });
+
+  console.log("Phase 5: reports, API keys, webhooks, two-factor, email");
+  const smtp = new SMTPServer({
+    authOptional: true,
+    disabledCommands: ["STARTTLS", "AUTH"],
+    onData(stream, _s, cb) {
+      let d = "";
+      stream.on("data", (c) => (d += c));
+      stream.on("end", () => (mails.push(d.replace(/=\r?\n/g, "").replace(/=3D/g, "=")), cb()));
+    },
+  });
+  await new Promise<void>((r) => smtp.listen(SMTP_SINK_PORT, "127.0.0.1", r));
+  const hookServer = createServer((req, res) => {
+    let b = "";
+    req.on("data", (c) => (b += c));
+    req.on("end", () => {
+      hooks.push({ headers: req.headers, body: b });
+      res.writeHead(200).end("ok");
+    });
+  });
+  await new Promise<void>((r) => hookServer.listen(HOOK_PORT, "127.0.0.1", r));
+
+  await step("reports index, a filtered report with drill-down, and Excel export", async () => {
+    await page.goto(`${BASE}/reports`);
+    await expectText(page, "Maintenance cost");
+    await page.getByRole("link", { name: "Asset condition" }).click();
+    await page.waitForURL(/\/reports\/condition/);
+    await page.getByRole("heading", { name: "Asset condition" }).waitFor();
+    await page.locator("main input[name=q]").fill("generator"); // the header search box is also named q
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await page.waitForURL(/q=generator/);
+    await shot(page, "25-report-condition");
+    const link = page.locator("table a[href^='/assets/']").first();
+    await link.waitFor({ timeout: 8000 });
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export Excel" }).click()]);
+    if (!dl.suggestedFilename().endsWith(".xlsx")) throw new Error(`download ${dl.suggestedFilename()}`);
+    await link.click();
+    await page.waitForURL(/\/assets\/[0-9a-f-]{36}/);
+  });
+
+  let apiKey = "";
+  await step("an administrator creates a read-only API key that reads but cannot write", async () => {
+    await page.goto(`${BASE}/admin/integrations`);
+    await page.fill("#name", "Smoke Power BI");
+    await page.getByRole("button", { name: "Create key" }).click();
+    apiKey = (await page.getByTestId("new-api-key").textContent({ timeout: 8000 }))!.trim();
+    await shot(page, "26-integrations");
+    const anon = await (await import("playwright-core")).request.newContext();
+    const r = await anon.get(`${BASE}/api/v1/reports/condition`, { headers: { authorization: `Bearer ${apiKey}` } });
+    if (r.status() !== 200) throw new Error(`key read ${r.status()}`);
+    const w = await anon.post(`${BASE}/api/v1/assets`, { headers: { authorization: `Bearer ${apiKey}` }, data: {} });
+    if (w.status() !== 403) throw new Error(`key write expected 403, got ${w.status()}`);
+    const none = await anon.get(`${BASE}/api/v1/assets`);
+    if (none.status() !== 401) throw new Error(`no key expected 401, got ${none.status()}`);
+    await page.reload();
+    await page.getByRole("button", { name: "Revoke" }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
+    await expectText(page, "Revoked");
+    const after = await anon.get(`${BASE}/api/v1/assets`, { headers: { authorization: `Bearer ${apiKey}` } });
+    if (after.status() !== 401) throw new Error(`revoked key expected 401, got ${after.status()}`);
+    await anon.dispose();
+  });
+
+  await step("a webhook receives a signed test event and an asset change", async () => {
+    await page.goto(`${BASE}/admin/integrations`);
+    await page.getByText("Add a webhook").click();
+    await page.locator("details #name").fill("Smoke CAFM");
+    await page.locator("details #url").fill(`http://127.0.0.1:${HOOK_PORT}/hook`);
+    await page.getByRole("button", { name: "Add webhook" }).click();
+    const secret = (await page.getByTestId("webhook-secret").textContent({ timeout: 8000 }))!.trim();
+    await page.reload();
+    await page.getByRole("button", { name: "Send test" }).click();
+    const ping = await waitFor(() => hooks.find((h) => h.headers["x-portal-event"] === "ping"));
+    const [, t, v1] = /^t=(\d+),v1=([0-9a-f]+)$/.exec(String(ping.headers["x-portal-signature"]))!;
+    if (createHmac("sha256", secret).update(`${t}.${ping.body}`).digest("hex") !== v1) throw new Error("bad signature");
+    await page.goto(`${BASE}/assets/${genId}/edit`);
+    await page.fill("#name", "Standby generator (smoke webhook)");
+    await page.getByRole("button", { name: /Save/ }).first().click();
+    await page.waitForURL(/saved=1/);
+    await waitFor(() => hooks.find((h) => h.headers["x-portal-event"] === "asset.updated" && h.body.includes(genId)));
+    await page.goto(`${BASE}/admin/integrations`);
+    await page.getByRole("link", { name: "Smoke CAFM" }).click();
+    await expectText(page, "Delivered");
+    await shot(page, "27-webhook-deliveries");
+  });
+
+  let mfaSecret = "";
+  await step("FM turns on two-factor sign-in and then needs a code to sign in", async () => {
+    await p3.goto(`${BASE}/account/security`);
+    await p3.getByRole("button", { name: "Set up two-factor sign-in" }).click();
+    mfaSecret = (await p3.getByTestId("mfa-secret").textContent({ timeout: 8000 }))!.replace(/\s/g, "");
+    await p3.fill("#code", totpAt(mfaSecret, stepAt(Date.now())));
+    await p3.getByRole("button", { name: "Turn on" }).click();
+    await p3.getByTestId("recovery-codes").waitFor({ timeout: 8000 });
+    await shot(p3, "28-mfa-recovery");
+    await p3ctx.clearCookies();
+    await login(p3, "smoke.fm", "Fm-smoke-pass-1");
+    await p3.waitForURL(/\/login\/mfa/);
+    await p3.fill("#code", "000000");
+    await p3.click("button[type=submit]");
+    await expectText(p3, "didn't match");
+    await p3.fill("#code", totpAt(mfaSecret, stepAt(Date.now()) + 1));
+    await p3.click("button[type=submit]");
+    await p3.waitForURL((u) => !u.pathname.startsWith("/login"));
+  });
+
+  await step("admin sees two-factor is on, switches it off, and adds the FM's email", async () => {
+    await page.goto(`${BASE}/admin/users`);
+    await page.getByRole("link", { name: "Smoke FM" }).first().click();
+    await expectText(page, "Two-factor sign-in");
+    await page.getByRole("button", { name: "Switch off two-factor" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Switch off" }).click();
+    await page.getByRole("dialog").waitFor({ state: "hidden", timeout: 8000 }).catch(() => undefined);
+    await page.reload();
+    if (await page.getByRole("button", { name: "Switch off two-factor" }).count()) throw new Error("still on");
+    await page.fill("#email", "smoke.fm@example.test");
+    await page.getByRole("button", { name: "Save user" }).click();
+    await expectText(page, /Saved/);
+  });
+
+  await step("forgotten password: generic answer, emailed link, new password works", async () => {
+    await p3ctx.clearCookies();
+    await p3.goto(`${BASE}/login`);
+    await p3.getByRole("link", { name: /Forgot your password/ }).click();
+    await p3.getByRole("heading", { name: "Forgot your password?" }).waitFor(); // the login page has #identifier too
+    await p3.fill("#identifier", "smoke.fm");
+    await p3.getByRole("button", { name: "Send reset link" }).click();
+    await expectText(p3, "If that account exists");
+    const mail = await waitFor(() => mails.find((m) => m.includes("smoke.fm@example.test") && m.includes("/reset/")));
+    const link = /https?:\/\/\S+\/reset\/[A-Za-z0-9_-]+/.exec(mail)![0];
+    await p3.goto(link.replace(/^https?:\/\/[^/]+/, BASE));
+    await p3.fill("#password", "Fm-smoke-pass-2");
+    await p3.fill("#confirm", "Fm-smoke-pass-2");
+    await p3.click("button[type=submit]");
+    await p3.waitForURL(/login/);
+    await login(p3, "smoke.fm", "Fm-smoke-pass-2");
+    await p3.waitForURL((u) => !u.pathname.startsWith("/login"));
+  });
+  await new Promise<void>((r) => smtp.close(() => r()));
+  hookServer.close();
 
   if (errors.length) {
     failures++;

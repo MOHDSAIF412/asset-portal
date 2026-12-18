@@ -54,7 +54,7 @@ async function assertContractor(db: DbOrTx, actor: Actor, data: { contractorId: 
 }
 
 /** A user may only hand out permissions they themselves hold. Prevents privilege escalation. */
-async function assertCanGrantRoles(db: DbOrTx, actor: Actor, roleIds: string[]) {
+export async function assertCanGrantRoles(db: DbOrTx, actor: Actor, roleIds: string[]) {
   const rows = await db.select().from(roles).where(and(eq(roles.orgId, actor.orgId), inArray(roles.id, roleIds)));
   if (rows.length !== new Set(roleIds).size) throw invalid("Unknown role", { roleIds: ["One of the roles does not exist"] });
   const perms = await db.select().from(rolePermissions).where(inArray(rolePermissions.roleId, roleIds));
@@ -82,7 +82,12 @@ export async function listUsers(db: DbOrTx, actor: Actor) {
     .from(userRoles)
     .innerJoin(roles, eq(roles.id, userRoles.roleId))
     .where(eq(roles.orgId, actor.orgId));
-  return rows.map(({ passwordHash: _ph, ...u }) => ({ ...u, hasPassword: Boolean(_ph), roles: ur.filter((r) => r.userId === u.id).map((r) => r.name) }));
+  return rows.map(({ passwordHash: _ph, mfaSecretEnc: _m, mfaRecoveryHashes: _r, mfaLastStep: _l, ...u }) => {
+    void _m;
+    void _r;
+    void _l;
+    return { ...u, hasPassword: Boolean(_ph), mfaEnabled: Boolean(u.mfaEnabledAt), roles: ur.filter((r) => r.userId === u.id).map((r) => r.name) };
+  });
 }
 
 export async function getUser(db: DbOrTx, actor: Actor, id: string) {
@@ -93,8 +98,11 @@ export async function getUser(db: DbOrTx, actor: Actor, id: string) {
   const r = await db.select({ roleId: userRoles.roleId }).from(userRoles).where(eq(userRoles.userId, id));
   const s = await db.select({ locationId: userScopes.locationId }).from(userScopes).where(eq(userScopes.userId, id));
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(sessions).where(and(eq(sessions.userId, id), sql`${sessions.expiresAt} > now()`));
-  const { passwordHash, ...rest } = u;
-  return { ...rest, hasPassword: Boolean(passwordHash), roleIds: r.map((x) => x.roleId), locationIds: s.map((x) => x.locationId), activeSessions: n };
+  const { passwordHash, mfaSecretEnc: _m, mfaRecoveryHashes: _r, mfaLastStep: _l, ...rest } = u;
+  void _m;
+  void _r;
+  void _l;
+  return { ...rest, hasPassword: Boolean(passwordHash), mfaEnabled: Boolean(u.mfaEnabledAt), roleIds: r.map((x) => x.roleId), locationIds: s.map((x) => x.locationId), activeSessions: n };
 }
 
 /** Creates the account in "invited" state and returns a one-time link for the user to set their password. */

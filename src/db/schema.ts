@@ -64,7 +64,7 @@ export const maintenanceStrategyEnum = pgEnum("maintenance_strategy", [
 ]);
 export const ownershipEnum = pgEnum("asset_ownership", ["client", "company", "leased", "landlord", "tenant", "other"]);
 export const userStatusEnum = pgEnum("user_status", ["invited", "active", "inactive"]);
-export const tokenPurposeEnum = pgEnum("token_purpose", ["invite", "reset"]);
+export const tokenPurposeEnum = pgEnum("token_purpose", ["invite", "reset", "mfa"]);
 export const fieldTypeEnum = pgEnum("custom_field_type", ["text", "number", "date", "select", "boolean"]);
 export const categoryLevelEnum = pgEnum("category_level", ["category", "subcategory", "type"]);
 export const lifecycleEventTypeEnum = pgEnum("lifecycle_event_type", [
@@ -267,6 +267,15 @@ export const users = pgTable(
     /** Set for people who work for a contractor: they only see that contractor's work orders. */
     contractorId: uuid("contractor_id").references((): AnyPgColumn => contractors.id),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+    /** TOTP secret, AES-256-GCM encrypted with APP_SECRET. Only used once mfaEnabledAt is set. */
+    mfaSecretEnc: text("mfa_secret_enc"),
+    mfaEnabledAt: timestamp("mfa_enabled_at", { withTimezone: true }),
+    /** SHA-256 hashes of unused one-time recovery codes. */
+    mfaRecoveryHashes: jsonb("mfa_recovery_hashes").$type<string[]>().notNull().default([]),
+    /** Last accepted TOTP time step, so a code can't be replayed. */
+    mfaLastStep: integer("mfa_last_step"),
+    /** Send in-app notifications by email too (needs an email address and SMTP). */
+    emailNotifications: boolean("email_notifications").notNull().default(true),
     ...timestamps,
   },
   (t) => [
@@ -942,4 +951,96 @@ export const assetDisposals = pgTable(
     check("disp_decided", sql`${t.status} NOT IN ('approved','rejected','completed') OR ${t.decidedAt} IS NOT NULL`),
     check("disp_completed", sql`${t.status} <> 'completed' OR (${t.disposedOn} IS NOT NULL AND ${t.completedBy} IS NOT NULL)`),
   ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Phase 5: API keys, webhooks, email                                  */
+/* ------------------------------------------------------------------ */
+
+export const deliveryStatusEnum = pgEnum("delivery_status", ["pending", "succeeded", "failed"]);
+
+/**
+ * API keys act as the user who created them, with that user's live permissions and location scope,
+ * optionally limited to reading. Only the SHA-256 of the key is stored; the key is shown once.
+ */
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    name: text("name").notNull(),
+    /** First characters of the key, shown so people can tell keys apart. */
+    prefix: varchar("prefix", { length: 20 }).notNull(),
+    keyHash: varchar("key_hash", { length: 64 }).notNull(),
+    readOnly: boolean("read_only").notNull().default(true),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    lastUsedIp: varchar("last_used_ip", { length: 64 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedBy: uuid("revoked_by").references(() => users.id),
+  },
+  (t) => [uniqueIndex("api_keys_hash_uq").on(t.keyHash), index("api_keys_user_idx").on(t.userId)],
+);
+
+export const webhooks = pgTable(
+  "webhooks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    /** Signing secret, AES-256-GCM encrypted with APP_SECRET. */
+    secretEnc: text("secret_enc").notNull(),
+    events: text("events").array().notNull(),
+    active: boolean("active").notNull().default(true),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    disabledReason: text("disabled_reason"),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("webhooks_org_idx").on(t.orgId)],
+);
+
+/** Outbox: written in the same transaction as the change, delivered afterwards with retries. */
+export const webhookDeliveries = pgTable(
+  "webhook_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    webhookId: uuid("webhook_id").notNull().references(() => webhooks.id),
+    event: varchar("event", { length: 60 }).notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    status: deliveryStatusEnum("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+    responseCode: integer("response_code"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+  },
+  (t) => [index("webhook_deliveries_due_idx").on(t.status, t.nextAttemptAt), index("webhook_deliveries_hook_idx").on(t.webhookId, t.createdAt)],
+);
+
+export const emailOutbox = pgTable(
+  "email_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").references(() => organizations.id),
+    userId: uuid("user_id").references(() => users.id),
+    kind: varchar("kind", { length: 40 }).notNull(),
+    toAddress: varchar("to_address", { length: 254 }).notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    status: deliveryStatusEnum("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [index("email_outbox_due_idx").on(t.status, t.nextAttemptAt)],
 );
