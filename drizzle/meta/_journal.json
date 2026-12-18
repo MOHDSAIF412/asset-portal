@@ -50,6 +50,20 @@
       "when": 1797515153673,
       "tag": "0006_phase3_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797567553056,
+      "tag": "0007_phase4_financials",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797567556762,
+      "tag": "0008_phase4_guards",
+      "breakpoints": true
     }
   ]
 }

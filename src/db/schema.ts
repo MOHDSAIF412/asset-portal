@@ -100,7 +100,7 @@ export const environmentEnum = pgEnum("asset_environment", ["indoor", "outdoor",
 export const assessmentMethodEnum = pgEnum("assessment_method", ["visual", "survey", "test", "specialist"]);
 export const inspectionTypeEnum = pgEnum("inspection_type", ["statutory", "third_party", "insurance", "routine", "warranty", "commissioning"]);
 export const inspectionResultEnum = pgEnum("inspection_result", ["pass", "pass_with_observations", "fail"]);
-export const documentKindEnum = pgEnum("document_kind", ["photo", "manual", "warranty", "certificate", "drawing", "report", "datasheet", "invoice", "other", "before_photo", "after_photo"]);
+export const documentKindEnum = pgEnum("document_kind", ["photo", "manual", "warranty", "certificate", "drawing", "report", "datasheet", "invoice", "other", "before_photo", "after_photo", "disposal_certificate"]);
 export const workTypeEnum = pgEnum("work_type", [
   "planned",
   "preventive",
@@ -145,6 +145,8 @@ export const organizations = pgTable("organizations", {
   maintenanceSettings: jsonb("maintenance_settings").$type<Record<string, unknown>>().notNull().default({}),
   /** Last day due PPM work orders were generated for this organisation. */
   ppmGeneratedOn: date("ppm_generated_on"),
+  /** Financial options (residual value, cost escalation). Missing keys fall back to defaults. */
+  financialSettings: jsonb("financial_settings").$type<Record<string, unknown>>().notNull().default({}),
   ...timestamps,
 });
 
@@ -593,6 +595,7 @@ export const documents = pgTable(
     inspectionId: uuid("inspection_id").references(() => inspections.id),
     warrantyId: uuid("warranty_id").references((): AnyPgColumn => warranties.id),
     workOrderId: uuid("work_order_id").references((): AnyPgColumn => workOrders.id),
+    disposalId: uuid("disposal_id").references((): AnyPgColumn => assetDisposals.id),
     uploadedBy: uuid("uploaded_by").notNull().references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
@@ -819,4 +822,124 @@ export const notifications = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Phase 4: financial records, replacement planning, disposal          */
+/* ------------------------------------------------------------------ */
+
+export const financialEntryTypeEnum = pgEnum("financial_entry_type", [
+  "capital_improvement",
+  "external_repair",
+  "maintenance_contract",
+  "insurance",
+  "energy",
+  "other_cost",
+  "disposal_cost",
+  "disposal_proceeds",
+]);
+export const replacementStatusEnum = pgEnum("replacement_status", ["proposed", "approved", "ordered", "deferred", "completed", "cancelled"]);
+export const replacementPriorityEnum = pgEnum("replacement_priority", ["urgent", "high", "medium", "low"]);
+export const disposalStatusEnum = pgEnum("disposal_status", ["requested", "approved", "rejected", "completed", "cancelled"]);
+export const disposalReasonEnum = pgEnum("disposal_reason", ["end_of_life", "beyond_economic_repair", "damaged", "obsolete", "replaced", "surplus", "lost_or_stolen", "regulatory"]);
+export const disposalMethodEnum = pgEnum("disposal_method", ["sale", "scrap_recycle", "donation", "return_to_supplier", "trade_in", "write_off", "transfer"]);
+
+/**
+ * Costs and income against an asset after it was bought (the purchase, installation and commissioning
+ * costs live on the asset record; work order costs on the work orders). Append-only with a void stamp.
+ */
+export const financialEntries = pgTable(
+  "financial_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    assetId: uuid("asset_id").notNull().references(() => assets.id),
+    entryType: financialEntryTypeEnum("entry_type").notNull(),
+    entryDate: date("entry_date").notNull(),
+    amount: numeric("amount", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    currency: varchar("currency", { length: 3 }).notNull(),
+    description: text("description").notNull(),
+    reference: varchar("reference", { length: 80 }),
+    supplier: text("supplier"),
+    disposalId: uuid("disposal_id").references((): AnyPgColumn => assetDisposals.id),
+    recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedBy: uuid("voided_by").references(() => users.id),
+    voidReason: text("void_reason"),
+  },
+  (t) => [index("financial_entries_asset_idx").on(t.assetId, t.entryDate), check("fin_amount_positive", sql`${t.amount} > 0`)],
+);
+
+export const replacementPlans = pgTable(
+  "replacement_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    assetId: uuid("asset_id").notNull().references(() => assets.id),
+    status: replacementStatusEnum("status").notNull().default("proposed"),
+    priority: replacementPriorityEnum("priority").notNull().default("medium"),
+    plannedYear: integer("planned_year").notNull(),
+    estimatedCost: numeric("estimated_cost", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    currency: varchar("currency", { length: 3 }).notNull(),
+    justification: text("justification").notNull(),
+    proposedSpec: text("proposed_spec"),
+    budgetRef: varchar("budget_ref", { length: 80 }),
+    proposedBy: uuid("proposed_by").notNull().references(() => users.id),
+    approvedBy: uuid("approved_by").references(() => users.id),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    approvalNotes: text("approval_notes"),
+    statusReason: text("status_reason"),
+    completedOn: date("completed_on"),
+    actualCost: numeric("actual_cost", { precision: 14, scale: 2, mode: "number" }),
+    replacementAssetId: uuid("replacement_asset_id").references((): AnyPgColumn => assets.id),
+    version: integer("version").notNull().default(1),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("replacement_one_open_uq").on(t.assetId).where(sql`${t.status} IN ('proposed','approved','ordered','deferred')`),
+    index("replacement_plans_year_idx").on(t.orgId, t.plannedYear),
+    check("rp_cost_positive", sql`${t.estimatedCost} >= 0 AND coalesce(${t.actualCost}, 0) >= 0`),
+    check("rp_year_sane", sql`${t.plannedYear} BETWEEN 2000 AND 2100`),
+    check("rp_completed", sql`${t.status} <> 'completed' OR ${t.completedOn} IS NOT NULL`),
+    check("rp_approved", sql`${t.status} NOT IN ('approved','ordered','completed') OR ${t.approvedAt} IS NOT NULL`),
+  ],
+);
+
+export const assetDisposals = pgTable(
+  "asset_disposals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    assetId: uuid("asset_id").notNull().references(() => assets.id),
+    status: disposalStatusEnum("status").notNull().default("requested"),
+    reason: disposalReasonEnum("reason").notNull(),
+    method: disposalMethodEnum("method").notNull(),
+    justification: text("justification").notNull(),
+    proposedDate: date("proposed_date"),
+    estimatedProceeds: numeric("estimated_proceeds", { precision: 14, scale: 2, mode: "number" }),
+    estimatedCost: numeric("estimated_cost", { precision: 14, scale: 2, mode: "number" }),
+    environmentalNotes: text("environmental_notes"),
+    requestedBy: uuid("requested_by").notNull().references(() => users.id),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNotes: text("decision_notes"),
+    disposedOn: date("disposed_on"),
+    disposedTo: text("disposed_to"),
+    actualProceeds: numeric("actual_proceeds", { precision: 14, scale: 2, mode: "number" }),
+    actualCost: numeric("actual_cost", { precision: 14, scale: 2, mode: "number" }),
+    certificateRef: varchar("certificate_ref", { length: 120 }),
+    completedBy: uuid("completed_by").references(() => users.id),
+    cancelledReason: text("cancelled_reason"),
+    currency: varchar("currency", { length: 3 }).notNull(),
+    version: integer("version").notNull().default(1),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("disposal_one_open_uq").on(t.assetId).where(sql`${t.status} IN ('requested','approved')`),
+    index("asset_disposals_status_idx").on(t.orgId, t.status),
+    check("disp_money_positive", sql`coalesce(${t.estimatedProceeds},0) >= 0 AND coalesce(${t.estimatedCost},0) >= 0 AND coalesce(${t.actualProceeds},0) >= 0 AND coalesce(${t.actualCost},0) >= 0`),
+    check("disp_decided", sql`${t.status} NOT IN ('approved','rejected','completed') OR ${t.decidedAt} IS NOT NULL`),
+    check("disp_completed", sql`${t.status} <> 'completed' OR (${t.disposedOn} IS NOT NULL AND ${t.completedBy} IS NOT NULL)`),
+  ],
 );

@@ -258,22 +258,24 @@ describe("A6 lifecycle timeline", () => {
   it("records creation, moves, ownership and status changes without overwriting history", async () => {
     const a = await createAsset(db, admin, baseAsset(f, { name: "Timeline", customFields: { airflow_ls: 1 } }));
     await updateAsset(db, admin, a.id, baseAsset(f, { name: "Timeline", locationId: f.roomA2.id, ownership: "client", operationalStatus: "under_repair", customFields: { airflow_ls: 1 } }));
-    await updateAsset(db, admin, a.id, baseAsset(f, { name: "Timeline", locationId: f.roomA2.id, ownership: "client", operationalStatus: "disposed", disposalDate: "2026-12-01", customFields: { airflow_ls: 1 } }));
+    // Since Phase 4 an asset becomes disposed only through an approved disposal, never by editing it.
+    expect(await code(updateAsset(db, admin, a.id, baseAsset(f, { name: "Timeline", locationId: f.roomA2.id, ownership: "client", operationalStatus: "disposed", disposalDate: "2026-12-01", customFields: { airflow_ls: 1 } })))).toBe("validation_error");
     const ev = await db.select().from(lifecycleEvents).where(eq(lifecycleEvents.assetId, a.id));
     const types = ev.map((e) => e.eventType).sort();
-    expect(types).toEqual(["created", "disposed", "location_changed", "ownership_changed", "status_changed"].sort());
+    expect(types).toEqual(["created", "location_changed", "ownership_changed", "status_changed"].sort());
     expect(ev.find((e) => e.eventType === "location_changed")!.description).toContain("Room A1");
-    expect(ev.find((e) => e.eventType === "disposed")!.eventDate).toBe("2026-12-01");
   });
   it("events cannot be edited or deleted, even directly in SQL", async () => {
     const [e] = await db.select().from(lifecycleEvents).limit(1);
     await expect(db.update(lifecycleEvents).set({ description: "tampered" }).where(eq(lifecycleEvents.id, e.id))).rejects.toThrow();
     await expect(db.delete(lifecycleEvents).where(eq(lifecycleEvents.id, e.id))).rejects.toThrow();
   });
-  it("disposal events need approval by someone other than the recorder", async () => {
+  it("decommissioning events need approval by someone other than the recorder", async () => {
     const a = await createAsset(db, admin, baseAsset(f, { name: "Approve me", customFields: { airflow_ls: 1 } }));
     const fm = await actorFor((await makeUser(orgId, "facilities_manager", { scopes: [f.siteA.id] })).id);
-    const ev = await addLifecycleEvent(db, fm, a.id, { eventType: "disposed", eventDate: "2026-12-10", description: "Sold for scrap" });
+    // "disposed" can no longer be recorded by hand (Phase 4: it comes from a completed disposal).
+    expect(await code(addLifecycleEvent(db, fm, a.id, { eventType: "disposed", eventDate: "2026-12-10", description: "Sold for scrap" }))).toBe("validation_error");
+    const ev = await addLifecycleEvent(db, fm, a.id, { eventType: "permanently_decommissioned", eventDate: "2026-12-10", description: "Taken out for good" });
     expect(ev.approvalRequired).toBe(true);
     expect(await code(approveLifecycleEvent(db, fm, ev.id))).toBe("forbidden");
     const ok = await approveLifecycleEvent(db, admin, ev.id);

@@ -91,6 +91,9 @@ export function Alert({ tone = "red", children }: { tone?: "red" | "green" | "am
   return <div role={tone === "red" ? "alert" : "status"} className={cx("rounded-md border px-3 py-2 text-sm", c)}>{children}</div>;
 }
 
+/** Input styling without a width, for filter bars that size their own inputs (w-56, w-auto). */
+export const inputBase =
+  "block rounded-md border border-line bg-white px-2.5 py-1.5 text-sm shadow-xs placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 aria-[invalid=true]:border-red-400";
 export const inputClass =
   "block w-full rounded-md border border-line bg-white px-2.5 py-1.5 text-sm shadow-xs placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 aria-[invalid=true]:border-red-400";
 

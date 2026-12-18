@@ -99,8 +99,13 @@ Key rules enforced in the **database**, not just the app:
   added as notes). The work-order update log is append-only.
 - A PPM schedule can only exist on a maintainable asset, and schedules and contractors cannot be deleted.
 - A PPM visit can only raise one work order (unique schedule + due date), so generation is safe to repeat.
+- Financial entries are append-only (one-time void stamp only). Replacement plans and disposals cannot be
+  deleted, and cannot be changed once replaced, cancelled, rejected or completed. One open plan and one
+  open disposal per asset.
+- An asset's status or stage can only become `disposed` when it has a completed disposal, and cannot leave
+  `disposed` afterwards.
 
-Phase 2 pages: Lifecycle & Replacement, Inspections Due, Warranties, Lifecycle Settings, and the
+Phase 2 pages: Lifecycle Overview, Inspections Due, Warranties, Lifecycle Settings, and the
 Condition / Inspections / Documents & photos / Warranty tabs on each asset. The engine lives in
 `src/lib/engine.ts` (pure function) and results are stored in `asset_evaluations`.
 
@@ -117,6 +122,18 @@ and feeds the engine (PPM compliance, breakdowns, repair cost).
   covers, and cannot raise, cancel or verify work.
 - **Verification**: whoever completed a job cannot verify it (four-eyes) unless "Allow self-verification"
   is switched on in Maintenance Settings.
+
+Phase 4 pages: a Finance & replacement tab on each asset (cost of ownership, book value, costs by year,
+financial records, replacement plan, disposal), Replacement Planning (10-year capex forecast, plans,
+assets the engine says to replace with no plan, Excel export), Disposals (request, approve, complete,
+certificates), Financial Settings (residual value, cost escalation), and plans and disposals in the
+Approvals inbox.
+
+- **Replacement**: anyone with `replacement:create` proposes; someone else with `replacement:approve`
+  approves. Approved and ordered plans are committed spend in the forecast.
+- **Disposal**: request (Facilities Manager and up) → approve by someone else (the asset is decommissioned
+  and its PPM schedules archived) → complete once it has physically left (the asset becomes Disposed,
+  proceeds and costs go to its financial records). Open work orders block completion.
 
 ## Security model
 

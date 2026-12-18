@@ -7,6 +7,8 @@ import { portfolioSummary } from "@/server/services/lifecycle";
 import { maintenanceStats } from "@/server/services/work-orders";
 import { ppmStats } from "@/server/services/ppm";
 import { dueInspections } from "@/server/services/inspections";
+import { capexForecast } from "@/server/services/replacement";
+import { disposalStats } from "@/server/services/disposals";
 import { HealthPill } from "@/components/health";
 import { Alert, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { CONDITION, CRITICALITY, OPERATIONAL_STATUS, LIFECYCLE_STAGE } from "@/lib/domain";
@@ -57,8 +59,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const due = actor.permissions.has("inspections:view") ? await dueInspections(db, actor, { days: 30 }) : null;
   const mnt = actor.permissions.has("maintenance:view") ? await maintenanceStats(db, actor) : null;
   const ppm = actor.permissions.has("ppm:view") ? await ppmStats(db, actor) : null;
+  const capex = actor.permissions.has("replacement:view") ? await capexForecast(db, actor) : null;
+  const disp = actor.permissions.has("disposal:view") ? await disposalStats(db, actor) : null;
   const sp = await searchParams;
   const t = s.totals.total;
+  const cur = capex?.currencies.length === 1 ? capex.currencies[0] : "";
+  const amt = (n: number) => `${cur ? `${cur} ` : ""}${Math.round(n).toLocaleString("en-US")}`;
   const fromMap = (m: Record<string, number>, labels: Record<string, string>) => Object.entries(labels).map(([key, label]) => ({ key, label, n: m[key] ?? 0 })).filter((r) => r.n > 0);
   return (
     <>
@@ -116,6 +122,18 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               </div>
             </Card>
           )}
+          {(capex || disp || life) && (
+            <Card title="Replacement & disposal" actions={capex ? <Link href="/replacement" className="text-sm text-brand-600 hover:underline">Open replacement planning</Link> : undefined}>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                {life && <Kpi label="Approaching end of life" value={life.byStage.end_of_life ?? 0} note="Engine stage: end of life" href="/assets?stage=end_of_life&sort=risk&dir=desc" />}
+                {life && <Kpi label="Beyond design life" value={life.byStage.beyond_design_life ?? 0} href="/assets?stage=beyond_design_life&sort=risk&dir=desc" />}
+                {capex && <Kpi label={`Capex ${capex.years[0].year}`} value={amt(capex.years[0].committed + capex.years[0].pending + capex.years[0].estimate)} note={`${amt(capex.years[0].committed)} approved`} href={`/replacement?year=${capex.years[0].year}`} />}
+                {capex && <Kpi label="Approved capex, 10 years" value={amt(capex.years.reduce((a, y) => a + y.committed, 0))} note={capex.mixedCurrencies ? "Mixed currencies, not converted" : undefined} href="/replacement?status=approved" />}
+                {capex && <Kpi label="Not yet approved, 10 years" value={amt(capex.years.reduce((a, y) => a + y.pending, 0))} href="/replacement?status=open" />}
+                {disp && <Kpi label="Disposals awaiting approval" value={disp.requested} note={disp.approved ? `${disp.approved} approved, not yet gone` : undefined} href="/disposals?status=requested" />}
+              </div>
+            </Card>
+          )}
           <div className="grid gap-5 lg:grid-cols-3">
             <Card title="Operational status">
               <Bars rows={fromMap(s.byStatus, OPERATIONAL_STATUS)} total={t} hrefFor={(k) => `/assets?operationalStatus=${k}`} />
@@ -143,7 +161,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <li><Link href="/assets?missing=serial" className="hover:text-brand-600"><span className="font-semibold tabular-nums">{s.totals.noSerial}</span> <span className="text-muted">maintainable without a serial number</span></Link></li>
               <li><Link href="/assets?missing=manufacturer" className="hover:text-brand-600"><span className="font-semibold tabular-nums">{s.totals.noMake}</span> <span className="text-muted">without a manufacturer</span></Link></li>
             </ul>
-            <p className="mt-3 text-xs text-muted">PPM due/overdue, maintenance cost and downtime appear once maintenance records arrive (Phase 3).</p>
           </Card>
         </div>
       )}

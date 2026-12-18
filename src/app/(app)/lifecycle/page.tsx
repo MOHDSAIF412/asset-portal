@@ -7,7 +7,7 @@ import { HealthPill, RecBadge } from "@/components/health";
 import { CriticalityBadge } from "@/components/status";
 import { RECOMMENDATION_LABEL, STAGE_LABEL, type Recommendation } from "@/lib/engine";
 
-export const metadata = { title: "Lifecycle & Replacement" };
+export const metadata = { title: "Lifecycle Overview" };
 
 const REC_ORDER: Recommendation[] = ["replace", "plan", "overhaul", "monitor", "maintain"];
 const STAGE_ORDER = ["early_life", "useful_life", "ageing", "end_of_life", "beyond_design_life", "unknown_age"] as const;
@@ -20,7 +20,7 @@ export default async function LifecyclePage() {
   const maxYear = Math.max(1, ...s.horizon.map((h) => h.count));
   return (
     <>
-      <PageHeader title="Lifecycle & Replacement" subtitle={`${active.toLocaleString()} active assets · ${s.scored.toLocaleString()} with enough data to score`} />
+      <PageHeader title="Lifecycle Overview" subtitle={`${active.toLocaleString()} active assets · ${s.scored.toLocaleString()} with enough data to score`} />
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="flex items-center gap-3 rounded-lg border border-line bg-white p-4">
           <HealthPill h={s.averageHealth} size="lg" />

@@ -101,9 +101,9 @@ export const MANUAL_EVENT_TYPES = [
   "temporarily_decommissioned",
   "permanently_decommissioned",
   "replaced",
-  "disposed",
   "note",
 ] as const;
+// "disposed" is not recorded by hand: it is written when an approved disposal is completed (Phase 4).
 
 export const ENVIRONMENT = { indoor: "Indoor, conditioned", outdoor: "Outdoor / plant room", harsh: "Harsh: roof, coastal, high heat" } as const;
 export const ASSESSMENT_METHOD = { visual: "Visual inspection", survey: "Condition survey", test: "Testing / measurement", specialist: "Specialist assessment" } as const;
@@ -128,6 +128,7 @@ export const DOCUMENT_KIND = {
   other: "Other",
   before_photo: "Photo before work",
   after_photo: "Photo after work",
+  disposal_certificate: "Disposal / recycling certificate",
 } as const;
 export const WORK_TYPE = {
   planned: "Planned maintenance",
@@ -170,6 +171,56 @@ export type LifecycleEventType = keyof typeof LIFECYCLE_EVENT;
 export type WorkType = keyof typeof WORK_TYPE;
 export type WorkStatus = keyof typeof WORK_STATUS;
 export type WorkPriority = keyof typeof WORK_PRIORITY;
+
+export const FINANCIAL_ENTRY_TYPE = {
+  capital_improvement: "Capital improvement / upgrade",
+  external_repair: "Repair outside a work order",
+  maintenance_contract: "Maintenance contract share",
+  insurance: "Insurance",
+  energy: "Energy / utilities",
+  other_cost: "Other cost",
+  disposal_cost: "Disposal cost",
+  disposal_proceeds: "Disposal proceeds (income)",
+} as const;
+/** Entry types a user records by hand; disposal ones come from completing a disposal. */
+export const MANUAL_FINANCIAL_TYPES = ["capital_improvement", "external_repair", "maintenance_contract", "insurance", "energy", "other_cost"] as const;
+export const REPLACEMENT_STATUS = {
+  proposed: "Proposed",
+  approved: "Approved",
+  ordered: "Ordered",
+  deferred: "Deferred",
+  completed: "Replaced",
+  cancelled: "Cancelled",
+} as const;
+export const REPLACEMENT_PRIORITY = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" } as const;
+export const DISPOSAL_STATUS = {
+  requested: "Awaiting approval",
+  approved: "Approved",
+  rejected: "Rejected",
+  completed: "Disposed",
+  cancelled: "Cancelled",
+} as const;
+export const DISPOSAL_REASON = {
+  end_of_life: "End of useful life",
+  beyond_economic_repair: "Beyond economic repair",
+  damaged: "Damaged",
+  obsolete: "Obsolete / no spares",
+  replaced: "Replaced",
+  surplus: "Surplus to requirements",
+  lost_or_stolen: "Lost or stolen",
+  regulatory: "Regulatory / non-compliant",
+} as const;
+export const DISPOSAL_METHOD = {
+  sale: "Sale",
+  scrap_recycle: "Scrap / recycling",
+  donation: "Donation",
+  return_to_supplier: "Return to supplier or lessor",
+  trade_in: "Trade-in",
+  write_off: "Write-off (nothing to collect)",
+  transfer: "Transfer to another entity",
+} as const;
+export type ReplacementStatus = keyof typeof REPLACEMENT_STATUS;
+export type DisposalStatus = keyof typeof DISPOSAL_STATUS;
 
 export const keys = <T extends Record<string, string>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
 export const label = (o: Record<string, string>, v: string | null | undefined) => (v ? (o[v] ?? v) : "—");

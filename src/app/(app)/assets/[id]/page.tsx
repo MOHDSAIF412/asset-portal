@@ -33,6 +33,12 @@ import { listSchedules, scheduleDefaults } from "@/server/services/ppm";
 import { contractorOptions } from "@/server/services/contractors";
 import { assigneeOptions } from "@/server/services/work-orders";
 import { PriorityBadge, WorkStatusBadge, workTypeLabel } from "@/components/status";
+import { assetFinancials } from "@/server/services/financials";
+import { planDefaults, plansForAsset, replacementAssetOptions } from "@/server/services/replacement";
+import { listDisposals } from "@/server/services/disposals";
+import { DisposalStatusBadge, PlanPriorityBadge, PlanStatusBadge } from "@/components/status";
+import { ApprovePlanButton, CancelPlanButton, CompletePlanDialog, DeferPlanDialog, FinancialEntryDialog, OrderPlanButton, PlanDialog, VoidEntryButton } from "@/components/finance-forms";
+import { DISPOSAL_METHOD, DISPOSAL_REASON, FINANCIAL_ENTRY_TYPE } from "@/lib/domain";
 import { ArchiveScheduleButton, PastServiceDialog, PauseScheduleButton, ResumeScheduleButton, ScheduleDialog } from "@/components/maintenance-forms";
 
 export const metadata = { title: "Asset" };
@@ -45,6 +51,7 @@ const TABS = [
   ["documents", "Documents & photos", "documents:view"],
   ["warranty", "Warranty", "warranty:view"],
   ["maintenance", "Maintenance", "maintenance:view"],
+  ["finance", "Finance & replacement", "financials:view"],
   ["lifecycle", "Lifecycle timeline", "assets:view"],
   ["history", "Audit history", "assets:view"],
 ] as const;
@@ -85,6 +92,13 @@ export default async function AssetProfile({ params, searchParams }: { params: P
   const [contractorOpts, people, defaults] = tab === "maintenance" && (maintCanEdit || can("service_records:create"))
     ? await Promise.all([contractorOptions(db, actor), maintCanEdit ? assigneeOptions(db, actor, a.id) : Promise.resolve([]), scheduleDefaults(db, actor)])
     : [[], [], { leadDays: 7 }];
+  const fin = tab === "finance" ? await assetFinancials(db, actor, a.id) : null;
+  const plans = tab === "finance" && actor.permissions.has("replacement:view") ? await plansForAsset(db, actor, a.id) : [];
+  const openPlan = plans.find((x) => ["proposed", "approved", "ordered", "deferred"].includes(x.p.status)) ?? null;
+  const planDef = tab === "finance" && !openPlan && can("replacement:create") ? await planDefaults(db, actor, a.id) : null;
+  const replOpts = openPlan?.actions.complete ? await replacementAssetOptions(db, actor, a.id) : [];
+  const disposals = tab === "finance" && actor.permissions.has("disposal:view") ? await listDisposals(db, actor, { status: "all", assetId: a.id }) : [];
+  const openDisposal = disposals.find((x) => x.d.status === "requested" || x.d.status === "approved") ?? null;
   const nextPpm = schedules.filter((x) => x.s.active).sort((x, y) => x.s.nextDueOn.localeCompare(y.s.nextDueOn))[0] ?? null;
   const wars = tab === "warranty" || tab === "documents" ? (actor.permissions.has("warranty:view") ? await listWarranties(db, actor, a.id) : []) : [];
 
@@ -544,6 +558,162 @@ export default async function AssetProfile({ params, searchParams }: { params: P
               </ul>
             )}
           </Card>
+        </div>
+      )}
+
+      {tab === "finance" && fin && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            {(
+              [
+                ["Capital cost", fin.capital.known ? money(fin.capital.total, fin.currency) : "Unknown", fin.capital.known ? "Purchase + installation + commissioning" : "No purchase cost on the asset"],
+                [
+                  "Book value today",
+                  fin.depreciation.known ? money(fin.depreciation.bookValue, fin.currency) : "Unknown",
+                  fin.depreciation.known
+                    ? `Straight line, ${money(fin.depreciation.annual, fin.currency)} a year, ${fin.depreciation.yearsElapsed} of ${fin.depreciation.lifeYears} years`
+                    : `Needs ${fin.depreciation.missing.join(", ")}`,
+                ],
+                ["Maintenance, last 12 months", money(fin.maintenance.last12, fin.currency), `${money(fin.maintenance.lifetime, fin.currency)} over ${fin.maintenance.workOrders} verified work orders`],
+                [
+                  "Repair spend vs replacement",
+                  fin.repairRatio12 == null ? "—" : `${fin.repairRatio12}%`,
+                  fin.replacementCost ? `Of ${money(fin.replacementCost, fin.currency)} (${fin.replacementCostSource}), last 12 months` : "No replacement or purchase cost",
+                ],
+                ["Total cost of ownership", money(fin.totalCostOfOwnership, fin.currency), "Capital, upgrades, maintenance and other costs, less income"],
+              ] as const
+            ).map(([k, v, note]) => (
+              <div key={k} className="rounded-lg border border-line bg-white px-3 py-2">
+                <p className="text-xs text-muted">{k}</p>
+                <p className="text-lg font-semibold tabular-nums">{v}</p>
+                <p className="text-xs text-muted">{note}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-3">
+            <Card title="Costs by year" pad={false} className="lg:col-span-2">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-muted">
+                    <th className="px-4 py-2 font-medium">Year</th>
+                    <th className="px-4 py-2 text-right font-medium">Maintenance (work orders)</th>
+                    <th className="px-4 py-2 text-right font-medium">Other costs</th>
+                    <th className="px-4 py-2 text-right font-medium">Income</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {fin.byYear.map((y) => (
+                    <tr key={y.year}>
+                      <td className="px-4 py-2 tabular-nums">{y.year}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{y.maintenance ? money(y.maintenance, fin.currency) : "—"}{y.workOrders ? <span className="ml-1 text-xs text-muted">({y.workOrders})</span> : null}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{y.otherCosts ? money(y.otherCosts, fin.currency) : "—"}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{y.income ? money(y.income, fin.currency) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+
+            <div className="space-y-4">
+              {actor.permissions.has("replacement:view") && (
+                <Card title="Replacement plan" actions={!openPlan && planDef && a.operationalStatus !== "disposed" ? <PlanDialog assetId={a.id} defaults={planDef} currency={a.currency} /> : undefined}>
+                  {openPlan ? (
+                    <div className="space-y-2 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <PlanStatusBadge v={openPlan.p.status} /> <PlanPriorityBadge v={openPlan.p.priority} />
+                        <span className="font-medium tabular-nums">{openPlan.p.plannedYear}</span>
+                        <span className="tabular-nums">{money(openPlan.p.estimatedCost, openPlan.p.currency)}</span>
+                      </div>
+                      <p>{openPlan.p.justification}</p>
+                      {openPlan.p.statusReason && <p className="text-xs text-amber-800">{openPlan.p.statusReason}</p>}
+                      <p className="text-xs text-muted">
+                        Proposed by {openPlan.proposedByName ?? "—"}
+                        {openPlan.approvedByName && ` · approved by ${openPlan.approvedByName}`}
+                        {openPlan.p.budgetRef && ` · ${openPlan.p.budgetRef}`}
+                      </p>
+                      {openPlan.actions.approveBlockedOwn && <p className="text-xs text-amber-800">You proposed this, so someone else approves it.</p>}
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {openPlan.actions.approve && <ApprovePlanButton id={openPlan.p.id} assetId={a.id} />}
+                        {openPlan.actions.order && <OrderPlanButton id={openPlan.p.id} assetId={a.id} />}
+                        {openPlan.actions.complete && <CompletePlanDialog id={openPlan.p.id} assetId={a.id} today={today} candidates={replOpts} />}
+                        {openPlan.actions.edit && (
+                          <PlanDialog assetId={a.id} currency={openPlan.p.currency} plan={{ id: openPlan.p.id, plannedYear: openPlan.p.plannedYear, estimatedCost: openPlan.p.estimatedCost, priority: openPlan.p.priority, justification: openPlan.p.justification, proposedSpec: openPlan.p.proposedSpec, budgetRef: openPlan.p.budgetRef }} />
+                        )}
+                        {openPlan.actions.defer && <DeferPlanDialog id={openPlan.p.id} assetId={a.id} year={openPlan.p.plannedYear} />}
+                        {openPlan.actions.cancel && <CancelPlanButton id={openPlan.p.id} assetId={a.id} />}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted">No open replacement plan.{planDef ? ` The engine puts replacement around ${planDef.plannedYear}.` : ""}</p>
+                  )}
+                  {plans.filter((x) => x !== openPlan).length > 0 && (
+                    <ul className="mt-3 space-y-1 border-t border-line pt-2 text-xs text-muted">
+                      {plans
+                        .filter((x) => x !== openPlan)
+                        .map((x) => (
+                          <li key={x.p.id}>
+                            <PlanStatusBadge v={x.p.status} /> {x.p.plannedYear} · {money(x.p.actualCost ?? x.p.estimatedCost, x.p.currency)}
+                            {x.p.statusReason && ` · ${x.p.statusReason}`}
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </Card>
+              )}
+              {actor.permissions.has("disposal:view") && (
+                <Card
+                  title="Disposal"
+                  actions={!openDisposal && a.operationalStatus !== "disposed" && can("disposal:create") ? <LinkButton href={`/disposals/new?asset=${a.id}`} size="sm">Request disposal</LinkButton> : undefined}
+                >
+                  {disposals.length === 0 ? (
+                    <p className="text-sm text-muted">No disposal requested.</p>
+                  ) : (
+                    <ul className="space-y-2 text-sm">
+                      {disposals.map((x) => (
+                        <li key={x.d.id}>
+                          <Link href={`/disposals/${x.d.id}`} className="flex flex-wrap items-center gap-2 hover:underline">
+                            <DisposalStatusBadge v={x.d.status} />
+                            <span>{DISPOSAL_REASON[x.d.reason]}</span>
+                            <span className="text-xs text-muted">· {DISPOSAL_METHOD[x.d.method]} · {formatDate(x.d.disposedOn ?? x.d.createdAt.toISOString().slice(0, 10))}</span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+              )}
+            </div>
+          </div>
+
+          <Card title="Financial records" pad={false} actions={can("financials:create") ? <FinancialEntryDialog assetId={a.id} currency={a.currency} today={today} /> : undefined}>
+            {fin.entries.length === 0 ? (
+              <p className="p-4 text-sm text-muted">No costs recorded beyond the purchase and work orders.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {fin.entries.map((e) => (
+                  <li key={e.id} className={cx("flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm", e.voidedAt && "opacity-60")}>
+                    <div className="min-w-0 flex-1">
+                      <p className={cx("font-medium", e.voidedAt && "line-through")}>
+                        {FINANCIAL_ENTRY_TYPE[e.entryType]} · <span className="tabular-nums">{e.entryType === "disposal_proceeds" ? "+" : ""}{money(e.amount, e.currency)}</span>
+                      </p>
+                      <p className="text-xs text-muted">
+                        {formatDate(e.entryDate)} · {e.description}
+                        {e.reference && ` · ${e.reference}`}
+                        {e.supplier && ` · ${e.supplier}`} · {e.byName}
+                      </p>
+                      {e.voidedAt && <p className="text-xs text-red-700">Voided: {e.voidReason}</p>}
+                      {e.otherCurrency && <p className="text-xs text-amber-800">In {e.currency}, not added to the totals</p>}
+                    </div>
+                    {!e.voidedAt && !e.disposalId && can("financials:edit") && <VoidEntryButton id={e.id} assetId={a.id} />}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <p className="text-xs text-muted">
+            Book value is straight-line from the capital cost over the asset&apos;s useful life to a {fin.residualValuePct}% residual (Financial Settings). Capital improvements are counted in the cost of ownership, not depreciated separately.
+          </p>
         </div>
       )}
 

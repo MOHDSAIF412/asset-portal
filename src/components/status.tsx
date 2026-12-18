@@ -1,5 +1,5 @@
 import { Badge, type Tone } from "./ui";
-import { CONDITION, CRITICALITY, LIFECYCLE_STAGE, MAINTENANCE_CLASS, OPERATIONAL_STATUS } from "@/lib/domain";
+import { CONDITION, CRITICALITY, DISPOSAL_STATUS, LIFECYCLE_STAGE, MAINTENANCE_CLASS, OPERATIONAL_STATUS, REPLACEMENT_PRIORITY, REPLACEMENT_STATUS } from "@/lib/domain";
 
 const OP_TONE: Record<string, Tone> = { in_service: "green", standby: "blue", under_repair: "amber", out_of_service: "red", decommissioned: "gray", disposed: "gray", lost: "violet" };
 const COND_TONE: Record<string, Tone> = { excellent: "green", good: "green", fair: "amber", poor: "orange", critical: "red", not_assessed: "gray" };
@@ -27,3 +27,10 @@ export function ExpiryBadge({ date, what }: { date: string | null; what: string 
   return <span className="text-xs text-muted">{what} to {formatDate(date)}</span>;
 }
 
+
+const PLAN_TONE: Record<string, Tone> = { proposed: "amber", approved: "green", ordered: "blue", deferred: "gray", completed: "violet", cancelled: "gray" };
+export const PlanStatusBadge = ({ v }: { v: string }) => <Badge tone={PLAN_TONE[v] ?? "gray"}>{REPLACEMENT_STATUS[v as keyof typeof REPLACEMENT_STATUS] ?? v}</Badge>;
+const DISP_TONE: Record<string, Tone> = { requested: "amber", approved: "blue", rejected: "red", completed: "gray", cancelled: "gray" };
+export const DisposalStatusBadge = ({ v }: { v: string }) => <Badge tone={DISP_TONE[v] ?? "gray"}>{DISPOSAL_STATUS[v as keyof typeof DISPOSAL_STATUS] ?? v}</Badge>;
+const RP_TONE: Record<string, Tone> = { urgent: "red", high: "orange", medium: "blue", low: "gray" };
+export const PlanPriorityBadge = ({ v }: { v: string }) => <Badge tone={RP_TONE[v] ?? "gray"}>{REPLACEMENT_PRIORITY[v as keyof typeof REPLACEMENT_PRIORITY] ?? v}</Badge>;
