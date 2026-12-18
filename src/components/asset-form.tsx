@@ -137,10 +137,10 @@ export function AssetForm({
               ))}
             </select>
           </Field>
-          <SelectInput name="operationalStatus" label="Operational status" defaultValue={v("operationalStatus") || "in_service"} options={opts(OPERATIONAL_STATUS)} state={state} />
+          <SelectInput name="operationalStatus" label="Operational status" defaultValue={v("operationalStatus") || "in_service"} options={opts(OPERATIONAL_STATUS).filter(([k]) => k !== "disposed" || v("operationalStatus") === "disposed" || !v("id"))} state={state} hint={v("id") && v("operationalStatus") !== "disposed" ? "To dispose of an asset, use Request disposal on its Finance tab" : undefined} />
           <SelectInput name="condition" label="Physical condition" defaultValue={v("condition") || "not_assessed"} options={opts(CONDITION)} state={state} />
           <SelectInput name="criticality" label="Criticality" defaultValue={v("criticality") || "medium"} options={opts(CRITICALITY)} state={state} />
-          <SelectInput name="lifecycleStage" label="Lifecycle stage" defaultValue={v("lifecycleStage") || "operational"} options={opts(LIFECYCLE_STAGE)} state={state} />
+          <SelectInput name="lifecycleStage" label="Lifecycle stage" defaultValue={v("lifecycleStage") || "operational"} options={opts(LIFECYCLE_STAGE).filter(([k]) => k !== "disposed" || v("lifecycleStage") === "disposed" || !v("id"))} state={state} />
         </div>
       </Card>
 

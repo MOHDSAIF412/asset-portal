@@ -88,6 +88,7 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
       ...grant(["dashboard", "reports"], ["view", "export"]),
       ...grant(OPERATIONAL, ["view", "create", "edit", "approve", "export"]),
       ...grant(["financials", "replacement", "disposal", "locations", "categories", "contractors"], ["view"]),
+      ...grant(["replacement", "disposal"], ["create"]),
       ...grant(["approvals"], ["view", "approve"]),
     ],
   },
@@ -170,6 +171,9 @@ export const ROLE_UPGRADES: { level: number; role: string; permissions: Permissi
   { level: 2, role: "technician", permissions: grant(["maintenance"], ["create", "edit"]) },
   { level: 2, role: "contractor", permissions: grant(["maintenance"], ["view", "edit"]) },
   { level: 2, role: "helpdesk", permissions: grant(["maintenance"], ["create"]) },
+  // Phase 4: facilities managers propose replacements and request disposals for their sites;
+  // asset managers (who already hold approve) decide.
+  { level: 3, role: "facilities_manager", permissions: grant(["replacement", "disposal"], ["create"]) },
 ];
 
 export function isPermission(p: string): p is Permission {

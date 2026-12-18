@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/server/db";
 import { requireActor } from "@/server/request";
 import { ensurePpmGenerated, listSchedules, ppmStats, scheduleListSchema } from "@/server/services/ppm";
-import { Badge, Card, EmptyState, PageHeader, Table, td, th, inputClass, btnClass, cx } from "@/components/ui";
+import { Badge, btnClass, Card, cx, EmptyState, inputBase, PageHeader, Table, td, th } from "@/components/ui";
 import { CriticalityBadge, WorkStatusBadge, workTypeLabel } from "@/components/status";
 import { daysBetween, formatDate, todayIso } from "@/lib/dates";
 
@@ -45,12 +45,12 @@ export default async function PpmPage({ searchParams }: { searchParams: Promise<
       </div>
       <Card pad={false}>
         <form className="flex flex-wrap items-end gap-2 border-b border-line p-3">
-          <select name="due" defaultValue={q.due} className={`${inputClass} w-auto`} aria-label="Show">
+          <select name="due" defaultValue={q.due} className={`${inputBase} w-auto`} aria-label="Show">
             {WINDOWS.map(([k, l]) => (
               <option key={k} value={k}>{l}</option>
             ))}
           </select>
-          <input name="q" defaultValue={q.q} placeholder="Asset or schedule" className={`${inputClass} w-56`} aria-label="Search" />
+          <input name="q" defaultValue={q.q} placeholder="Asset or schedule" className={`${inputBase} w-56`} aria-label="Search" />
           <button className={btnClass("primary")}>Apply</button>
         </form>
         {rows.length === 0 ? (

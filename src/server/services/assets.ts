@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, ilike, inArray, isNull, isNotNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { assetCategories, assetEvaluations, assets, auditLogs, disciplines, lifecycleEvents, locationNodes, organizations, ppmSchedules, users, warranties } from "@/db/schema";
+import { assetCategories, assetDisposals, assetEvaluations, assets, auditLogs, disciplines, lifecycleEvents, locationNodes, organizations, ppmSchedules, users, warranties } from "@/db/schema";
 import type { DbOrTx } from "@/server/db";
 import { type Actor, assertCan, assertPathInScope, scopeFilter } from "@/server/actor";
 import { audit } from "@/server/audit";
@@ -213,6 +213,12 @@ export async function updateAsset(
   if (values.maintenanceClass === "non_maintainable" && before.maintenanceClass === "maintainable") {
     const [{ sn }] = await db.select({ sn: sql<number>`count(*)::int` }).from(ppmSchedules).where(and(eq(ppmSchedules.assetId, id), isNull(ppmSchedules.archivedAt), eq(ppmSchedules.active, true)));
     if (sn > 0) throw invalid(`This asset has ${sn} active PPM schedule(s). Pause or archive them on the Maintenance tab before making it non-maintainable.`, { maintenanceClass: ["Has active PPM schedules"] });
+  }
+  const becomesDisposed = (values.operationalStatus === "disposed" && before.operationalStatus !== "disposed") || (values.lifecycleStage === "disposed" && before.lifecycleStage !== "disposed");
+  if (becomesDisposed) throw invalid("Assets are disposed through an approved disposal. Use Request disposal on the asset's Finance tab.", { operationalStatus: ["Use the disposal workflow"] });
+  if (before.operationalStatus === "disposed" && before.lifecycleStage === "disposed" && (values.operationalStatus !== "disposed" || values.lifecycleStage !== "disposed")) {
+    const [{ dn }] = await db.select({ dn: sql<number>`count(*)::int` }).from(assetDisposals).where(and(eq(assetDisposals.assetId, id), eq(assetDisposals.status, "completed")));
+    if (dn > 0) throw invalid("This asset has been disposed; its status can no longer change.", { operationalStatus: ["Disposed"] });
   }
   const dups = await findDuplicates(db, actor.orgId, values, id);
   const dupFieldsChanged =

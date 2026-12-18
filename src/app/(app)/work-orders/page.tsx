@@ -4,7 +4,7 @@ import { requireActor } from "@/server/request";
 import { listWorkOrders, maintenanceStats, parseWoQuery } from "@/server/services/work-orders";
 import { ensurePpmGenerated } from "@/server/services/ppm";
 import { contractorOptions } from "@/server/services/contractors";
-import { Badge, Card, EmptyState, LinkButton, PageHeader, Pagination, Table, td, th, inputClass, btnClass, cx } from "@/components/ui";
+import { Badge, btnClass, Card, cx, EmptyState, inputBase, LinkButton, PageHeader, Pagination, Table, td, th } from "@/components/ui";
 import { PriorityBadge, WorkStatusBadge, workTypeLabel } from "@/components/status";
 import { WORK_PRIORITY, WORK_STATUS, WORK_TYPE } from "@/lib/domain";
 import { formatDate } from "@/lib/dates";
@@ -36,7 +36,7 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
     </Link>
   );
   const sel = (name: string, label: string, opts: [string, string][], value?: string) => (
-    <select name={name} defaultValue={value ?? ""} aria-label={label} className={`${inputClass} w-auto`}>
+    <select name={name} defaultValue={value ?? ""} aria-label={label} className={`${inputBase} w-auto`}>
       <option value="">{label}: all</option>
       {opts.map(([k, l]) => (
         <option key={k} value={k}>{l}</option>
@@ -58,8 +58,8 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
       </div>
       <Card pad={false}>
         <form className="flex flex-wrap items-end gap-2 border-b border-line p-3">
-          <input name="q" defaultValue={q.q} placeholder="WO no., title, asset…" className={`${inputClass} w-56`} aria-label="Search" />
-          <select name="status" defaultValue={q.status} aria-label="Status" className={`${inputClass} w-auto`}>
+          <input name="q" defaultValue={q.q} placeholder="WO no., title, asset…" className={`${inputBase} w-56`} aria-label="Search" />
+          <select name="status" defaultValue={q.status} aria-label="Status" className={`${inputBase} w-auto`}>
             <option value="active">Open, in progress, on hold</option>
             <option value="all">All statuses</option>
             {Object.entries(WORK_STATUS).map(([k, l]) => (

@@ -445,6 +445,162 @@ async function main() {
     await p2.waitForURL(/\/login/);
   });
 
+  console.log("Financials, replacement, disposal (Phase 4)");
+  const p3ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const p3 = await p3ctx.newPage();
+  p3.on("pageerror", (e) => errors.push(e.message));
+  const assetIdByName = async (pg: Page, name: string) => {
+    await pg.goto(`${BASE}/assets?q=${encodeURIComponent(name)}`);
+    await pg.getByRole("link", { name }).first().click();
+    await pg.waitForURL(/\/assets\/[0-9a-f-]{36}$/);
+    return pg.url().split("/assets/")[1];
+  };
+  let genId = "";
+  let deskId = "";
+  let disposalUrl = "";
+  await step("financial settings save with an audit trail", async () => {
+    await page.goto(`${BASE}/admin/financials`);
+    await page.fill("#costEscalationPct", "3");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expectText(page, "Saved");
+    if ((await page.inputValue("#costEscalationPct")) !== "3") throw new Error("setting not kept");
+  });
+  await step("Finance tab shows capital cost and book value; a cost can be recorded and voided", async () => {
+    genId = await assetIdByName(page, "Standby generator");
+    await page.goto(`${BASE}/assets/${genId}?tab=finance`);
+    await expectText(page, "420,000");
+    await expectText(page, "Book value");
+    await page.getByRole("button", { name: "Record a cost" }).click();
+    await page.fill("#amount", "abc");
+    await page.fill("#description", "Smoke: alternator rewind by OEM");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expectText(page, "Enter the amount");
+    if ((await page.inputValue("#description")) === "") throw new Error("cost form lost what was typed");
+    await page.fill("#amount", "18500");
+    await page.selectOption("#entryType", "external_repair");
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("dialog").waitFor({ state: "hidden", timeout: 8000 }).catch(() => undefined);
+    await page.goto(`${BASE}/assets/${genId}?tab=finance`);
+    await expectText(page, "Smoke: alternator rewind by OEM");
+    await expectText(page, "18,500");
+    await shot(page, "20-finance-tab");
+  });
+  let fmInvite = "";
+  await step("invite a facilities manager (to test four-eyes approvals)", async () => {
+    await page.goto(`${BASE}/admin/users/new`);
+    await page.fill("#fullName", "Smoke FM");
+    await page.fill("#userCode", "smoke.fm");
+    await page.getByLabel(/^Facilities Manager/).check();
+    await page.locator("input[name=allLocations]").check();
+    await page.getByRole("button", { name: /Create and get invitation link/ }).click();
+    const input = page.locator("input[readonly]").first();
+    await input.waitFor();
+    fmInvite = await input.inputValue();
+    await p3.goto(fmInvite.replace(/^https?:\/\/[^/]+/, BASE));
+    await p3.fill("#password", "Fm-smoke-pass-1");
+    await p3.fill("#confirm", "Fm-smoke-pass-1");
+    await p3.click("button[type=submit]");
+    await p3.waitForURL(/login\?set=1/);
+    await login(p3, "smoke.fm", "Fm-smoke-pass-1");
+    await p3.waitForURL((u) => !u.pathname.startsWith("/login"));
+  });
+  await step("FM proposes a replacement and cannot approve their own plan", async () => {
+    await p3.goto(`${BASE}/assets/${genId}?tab=finance`);
+    await p3.getByRole("button", { name: "Propose replacement" }).click();
+    await p3.fill("#plannedYear", String(new Date().getFullYear() + 1));
+    // 560,000 replacement cost escalated 3% for one year
+    if ((await p3.inputValue("#estimatedCost")) !== "576800") throw new Error(`estimate did not follow the year: ${await p3.inputValue("#estimatedCost")}`);
+    await p3.fill("#justification", "Smoke: 14 years old, alternator rewound, parts obsolete");
+    await p3.getByRole("button", { name: "Save" }).click();
+    await p3.getByRole("dialog").waitFor({ state: "hidden", timeout: 8000 }).catch(() => undefined);
+    await p3.goto(`${BASE}/assets/${genId}?tab=finance`);
+    await expectText(p3, "Proposed by Smoke FM");
+    if (await p3.getByRole("button", { name: "Approve", exact: true }).count()) throw new Error("FM sees Approve");
+  });
+  await step("admin approves the plan from the approvals inbox", async () => {
+    await page.goto(`${BASE}/approvals`);
+    await expectText(page, "Smoke: 14 years old");
+    await shot(page, "21-approvals-plan");
+    await page.getByRole("button", { name: "Approve", exact: true }).first().click();
+    await page.getByRole("button", { name: "Approve", exact: true }).last().click();
+    await page.goto(`${BASE}/assets/${genId}?tab=finance`);
+    await expectText(page, "Approved");
+    await page.goto(`${BASE}/notifications`);
+    await expectText(page, /replacement/i);
+  });
+  await step("replacement planning page shows the forecast and the plan, and exports", async () => {
+    await page.goto(`${BASE}/replacement`);
+    await expectText(page, "Standby generator");
+    await expectText(page, /forecast/i);
+    await shot(page, "22-replacement");
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export to Excel" }).click()]);
+    if (!(await dl.suggestedFilename()).endsWith(".xlsx")) throw new Error("not xlsx");
+  });
+  await step("a disposed status cannot be set by editing the asset", async () => {
+    deskId = await assetIdByName(page, "Reception desk");
+    await page.goto(`${BASE}/assets/${deskId}/edit`);
+    const opts = await page.locator("#operationalStatus option").allTextContents();
+    if (opts.some((o) => /disposed/i.test(o))) throw new Error("Disposed offered on the edit form");
+  });
+  await step("FM requests disposal; validation keeps the form", async () => {
+    await p3.goto(`${BASE}/disposals/new?asset=${deskId}`);
+    await p3.fill("#justification", "Smoke: veneer delaminated, replaced in lobby refit");
+    await p3.getByRole("button", { name: "Send for approval" }).click();
+    await expectText(p3, /Choose/);
+    if ((await p3.inputValue("#justification")) === "") throw new Error("disposal form lost what was typed");
+    await p3.selectOption("#reason", "damaged");
+    await p3.selectOption("#method", "donation");
+    await p3.getByRole("button", { name: "Send for approval" }).click();
+    await p3.waitForURL(/\/disposals\/[0-9a-f-]{36}\?requested=1/);
+    disposalUrl = p3.url().split("?")[0];
+    await expectText(p3, "Disposal requested");
+    if (await p3.getByRole("button", { name: "Approve disposal" }).count()) throw new Error("requester sees Approve");
+  });
+  await step("admin approves: asset decommissioned, then completes: asset disposed", async () => {
+    await page.goto(disposalUrl);
+    await page.getByRole("button", { name: "Approve disposal" }).click();
+    await page.getByRole("button", { name: "Approve", exact: true }).last().click();
+    await expectText(page, "Approved and decommissioned");
+    await page.getByRole("button", { name: "Complete disposal" }).click();
+    await expectText(page, "Record who received it");
+    await page.fill("#disposedTo", "Smoke Community Charity");
+    await page.fill("#certificateRef", "DON-2026-001");
+    await page.getByRole("button", { name: "Complete disposal" }).click();
+    await expectText(page, /Disposed on/);
+    await page.locator("#dfile").setInputFiles(`${SHOTS}/files/before.png`);
+    await page.getByRole("button", { name: "Upload", exact: true }).click();
+    await expectText(page, /Uploaded/);
+    await page.goto(disposalUrl);
+    await expectText(page, "before.png");
+    await shot(page, "23-disposal-complete");
+    await page.goto(`${BASE}/assets/${deskId}`);
+    await expectText(page, "Disposed");
+  });
+  await step("a disposed asset cannot be edited back into service", async () => {
+    await page.goto(`${BASE}/assets/${deskId}/edit`);
+    await page.selectOption("#operationalStatus", "in_service");
+    await page.click("button[type=submit]");
+    await expectText(page, /can no longer change/);
+  });
+  await step("disposals list, dashboard card and Phase 4 API", async () => {
+    await page.goto(`${BASE}/disposals?status=all`);
+    await expectText(page, "Smoke Community Charity");
+    await page.goto(`${BASE}/`);
+    await expectText(page, "Replacement & disposal");
+    await shot(page, "24-dashboard-phase4");
+    const f = await page.request.get(`${BASE}/api/v1/assets/${genId}/financials`);
+    const fj = ((await f.json()) as { data: { capital: { total: number } } }).data;
+    if (f.status() !== 200 || fj.capital.total !== 420000) throw new Error(`financials ${f.status()} ${fj?.capital?.total}`);
+    const r = await page.request.get(`${BASE}/api/v1/replacement-plans?status=all&forecast=1`);
+    const rj = ((await r.json()) as { data: { plans: unknown[]; forecast: { years: unknown[] } } }).data;
+    if (r.status() !== 200 || rj.plans.length < 1 || rj.forecast.years.length !== 10) throw new Error(`plans ${r.status()}`);
+    const d = await page.request.get(`${BASE}/api/v1/disposals?status=completed`);
+    const dj = ((await d.json()) as { data: unknown[] }).data;
+    if (d.status() !== 200 || dj.length !== 1) throw new Error(`disposals ${d.status()} ${dj?.length}`);
+    const w = await p3.request.post(`${BASE}/api/v1/assets/${genId}/financials`, { data: { entryType: "insurance", amount: 10, entryDate: "2026-01-01", description: "x" }, headers: { origin: BASE } });
+    if (w.status() !== 403) throw new Error(`FM ledger write expected 403, got ${w.status()}`);
+  });
+
   if (errors.length) {
     failures++;
     console.log(`  ✗ browser errors: ${errors.join(" | ")}`);

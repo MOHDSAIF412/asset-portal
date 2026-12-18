@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/server/db";
 import { requireActor } from "@/server/request";
 import { dueInspections } from "@/server/services/inspections";
-import { Badge, Card, PageHeader, Table, td, th, inputClass, btnClass } from "@/components/ui";
+import { Badge, btnClass, Card, inputBase, PageHeader, Table, td, th } from "@/components/ui";
 import { CriticalityBadge } from "@/components/status";
 import { INSPECTION_RESULT, INSPECTION_TYPE } from "@/lib/domain";
 import { daysBetween, formatDate, todayIso } from "@/lib/dates";
@@ -21,13 +21,13 @@ export default async function InspectionsDue({ searchParams }: { searchParams: P
       <PageHeader title="Inspections Due" subtitle={`${overdue} overdue · ${rows.length - overdue} due in the next ${days} days`} />
       <Card pad={false}>
         <form className="flex flex-wrap items-end gap-2 border-b border-line p-3">
-          <select name="type" defaultValue={sp.type ?? ""} className={`${inputClass} w-auto`} aria-label="Inspection type">
+          <select name="type" defaultValue={sp.type ?? ""} className={`${inputBase} w-auto`} aria-label="Inspection type">
             <option value="">All types</option>
             {Object.entries(INSPECTION_TYPE).map(([k, l]) => (
               <option key={k} value={k}>{l}</option>
             ))}
           </select>
-          <select name="days" defaultValue={String(days)} className={`${inputClass} w-auto`} aria-label="Look ahead">
+          <select name="days" defaultValue={String(days)} className={`${inputBase} w-auto`} aria-label="Look ahead">
             {[30, 60, 90, 180].map((d) => (
               <option key={d} value={d}>Next {d} days</option>
             ))}

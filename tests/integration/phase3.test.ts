@@ -364,6 +364,6 @@ describe("A29 existing organisations get the Phase 3 permissions once", () => {
     const perms = await db.select().from(rolePermissions).where(eq(rolePermissions.roleId, t.id));
     expect(perms.some((p) => p.module === "maintenance" && p.action === "edit")).toBe(true);
     const [o] = await db.select().from(organizations).where(eq(organizations.id, orgId));
-    expect(o.roleUpgradeLevel).toBe(2);
+    expect(o.roleUpgradeLevel).toBeGreaterThanOrEqual(2);
   });
 });

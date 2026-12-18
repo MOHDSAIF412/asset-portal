@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/server/db";
 import { requireActor } from "@/server/request";
 import { expiringWarranties } from "@/server/services/warranties";
-import { Badge, Card, PageHeader, Table, td, th, inputClass, btnClass } from "@/components/ui";
+import { Badge, btnClass, Card, inputBase, PageHeader, Table, td, th } from "@/components/ui";
 import { CriticalityBadge } from "@/components/status";
 import { daysBetween, formatDate, todayIso } from "@/lib/dates";
 
@@ -19,7 +19,7 @@ export default async function Warranties({ searchParams }: { searchParams: Promi
       <PageHeader title="Warranties" subtitle={`Ending in the next ${days} days, and ended in the last 30 days`} />
       <Card pad={false}>
         <form className="flex flex-wrap items-end gap-2 border-b border-line p-3">
-          <select name="days" defaultValue={String(days)} className={`${inputClass} w-auto`} aria-label="Look ahead">
+          <select name="days" defaultValue={String(days)} className={`${inputBase} w-auto`} aria-label="Look ahead">
             {[30, 90, 180, 365].map((d) => (
               <option key={d} value={d}>Next {d} days</option>
             ))}

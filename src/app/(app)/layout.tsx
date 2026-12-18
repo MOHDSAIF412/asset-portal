@@ -27,7 +27,9 @@ const NAV: { section: string; items: { href: string; label: string; perm: Permis
   {
     section: "Lifecycle",
     items: [
-    { href: "/lifecycle", label: "Lifecycle & Replacement", perm: "lifecycle:view" },
+    { href: "/lifecycle", label: "Lifecycle Overview", perm: "lifecycle:view" },
+    { href: "/replacement", label: "Replacement Planning", perm: "replacement:view" },
+    { href: "/disposals", label: "Disposals", perm: "disposal:view" },
     { href: "/inspections", label: "Inspections Due", perm: "inspections:view" },
     { href: "/warranties", label: "Warranties", perm: "warranty:view" },
   ] },
@@ -41,6 +43,7 @@ const NAV: { section: string; items: { href: string; label: string; perm: Permis
     { href: "/admin/audit", label: "Audit Log", perm: "audit:view" },
     { href: "/admin/lifecycle", label: "Lifecycle Settings", perm: "settings:manage" },
     { href: "/admin/maintenance", label: "Maintenance Settings", perm: "settings:manage" },
+    { href: "/admin/financials", label: "Financial Settings", perm: "settings:manage" },
   ] },
 ];
 

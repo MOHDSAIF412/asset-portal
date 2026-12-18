@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { documents, inspections, users, warranties, workOrders } from "@/db/schema";
+import { assetDisposals, documents, inspections, users, warranties, workOrders } from "@/db/schema";
 import type { DbOrTx } from "@/server/db";
 import { type Actor, assertCan } from "@/server/actor";
 import { audit } from "@/server/audit";
@@ -53,6 +53,7 @@ const metaSchema = z.object({
   inspectionId: z.uuid().nullish().or(z.literal("").transform(() => null)),
   warrantyId: z.uuid().nullish().or(z.literal("").transform(() => null)),
   workOrderId: z.uuid().nullish().or(z.literal("").transform(() => null)),
+  disposalId: z.uuid().nullish().or(z.literal("").transform(() => null)),
 });
 
 export async function uploadDocument(
@@ -85,6 +86,10 @@ export async function uploadDocument(
     if (w?.assetId !== assetId) throw invalid("That work order belongs to another asset");
     if (actor.contractorId && w.contractorId !== actor.contractorId && w.assigneeId !== actor.userId) throw notFound("Work order not found");
   }
+  if (m.data.disposalId) {
+    const [d] = await db.select({ assetId: assetDisposals.assetId }).from(assetDisposals).where(eq(assetDisposals.id, m.data.disposalId));
+    if (d?.assetId !== assetId) throw invalid("That disposal belongs to another asset");
+  }
   const safeName = file.name.replace(/[^\w.\- ()]+/g, "_").slice(-150) || `file.${type.ext}`;
   const storageKey = `${actor.orgId}/${assetId}/${randomUUID()}.${type.ext}`;
   const sha256 = createHash("sha256").update(file.bytes).digest("hex");
@@ -105,6 +110,7 @@ export async function uploadDocument(
       inspectionId: m.data.inspectionId ?? null,
       warrantyId: m.data.warrantyId ?? null,
       workOrderId: m.data.workOrderId ?? null,
+      disposalId: m.data.disposalId ?? null,
       uploadedBy: actor.userId,
     })
     .returning();
