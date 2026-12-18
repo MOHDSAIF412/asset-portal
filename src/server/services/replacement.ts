@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, notInArray, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { assetEvaluations, assets, replacementPlans, users } from "@/db/schema";
@@ -298,11 +298,11 @@ export async function listPlans(db: DbOrTx, actor: Actor, input: z.input<typeof 
  * assets that have no plan yet, at their replacement cost escalated to that year. Anything planned
  * for an earlier year that is still open is counted in the current year.
  */
-export async function capexForecast(db: DbOrTx, actor: Actor) {
+export async function capexForecast(db: DbOrTx, actor: Actor, extra?: SQL) {
   assertCan(actor, "replacement:view");
   const year = thisYear();
   const { costEscalationPct } = await getFinancialSettings(db, actor.orgId);
-  const scope = and(eq(assets.orgId, actor.orgId), isNull(assets.archivedAt), scopeFilter(actor, assets.locationPath));
+  const scope = and(eq(assets.orgId, actor.orgId), isNull(assets.archivedAt), scopeFilter(actor, assets.locationPath), extra);
   const plans = await db
     .select({ y: replacementPlans.plannedYear, status: replacementPlans.status, cost: replacementPlans.estimatedCost, currency: replacementPlans.currency })
     .from(replacementPlans)

@@ -17,3 +17,13 @@ html { -webkit-text-size-adjust: 100%; }
 body { @apply bg-canvas text-ink antialiased; font-feature-settings: "tnum" 1; }
 :focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
 dialog::backdrop { background: rgb(15 27 45 / 0.45); }
+
+/* Lifecycle dashboard print: keep headings with what follows, keep rows whole. */
+@media print {
+  .lifecycle-dash h2 { break-after: avoid; }
+  .lifecycle-dash h2 + * , .lifecycle-dash div:has(> h2) { break-after: avoid; }
+  .lifecycle-dash tr { break-inside: avoid; }
+  .lifecycle-dash .overflow-x-auto { overflow: visible; }
+  .lifecycle-dash table { font-size: 9px; }
+  .lifecycle-dash th, .lifecycle-dash td { padding: 4px 6px; }
+}
