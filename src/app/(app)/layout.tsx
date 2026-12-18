@@ -13,6 +13,7 @@ const NAV: { section: string; items: { href: string; label: string; perm: Permis
     { href: "/", label: "Dashboard", perm: "dashboard:view" },
     { href: "/assets", label: "Asset Register", perm: "assets:view" },
     { href: "/assets/import", label: "Import & Export", perm: "import_export:view" },
+    { href: "/reports", label: "Reports", perm: "reports:view" },
   ],
   },
   {
