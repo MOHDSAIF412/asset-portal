@@ -5,6 +5,9 @@ import { loadActor } from "./actor";
 import { createNode } from "./services/locations";
 import { saveCategory, saveDiscipline, saveField } from "./services/categories";
 import { createAsset } from "./services/assets";
+import { saveContractor } from "./services/contractors";
+import { createSchedule } from "./services/ppm";
+import { addDays, todayIso } from "@/lib/dates";
 
 /**
  * A small, obviously fictitious dataset ("DEMO" codes) so a new install can be explored.
@@ -71,6 +74,16 @@ export async function loadDemoData(db: DbOrTx, adminUserId: string) {
     { maintenanceClass: "non_maintainable", maintenanceStrategy: "none", name: "Workstation cluster L03 (8 seats)", categoryId: ff.id, subcategoryId: desks.id, locationId: office.id, criticality: "low", condition: "not_assessed" },
     { ...base, name: "Villa 01 split AC – living room", categoryId: hvac.id, locationId: vgf.id, manufacturer: "Demo Air", serialNumber: "DEMO-SPLIT-V01", inServiceDate: "2018-07-01", usefulLifeYears: 12, criticality: "medium", condition: "fair", maintenanceFrequency: "Quarterly" },
   ];
-  for (const a of list) await createAsset(db, actor, a, { source: "demo data" });
+  const made: Record<string, string> = {};
+  for (const a of list) made[a.name as string] = (await createAsset(db, actor, a, { source: "demo data" })).id;
+
+  // Contractors: one limited to the villa compound, one covering every site.
+  const cooling = await saveContractor(db, actor, null, { code: "DEMO-COOL", name: "Demo Cooling Services (sample)", trades: "HVAC", contactName: "Demo Supervisor", locationIds: [siteB.id] });
+  await saveContractor(db, actor, null, { code: "DEMO-FIRE", name: "Demo Fire Contracting (sample)", trades: "Fire & life safety", locationIds: [] });
+
+  // Two PPM schedules so the PPM screen and work orders are not empty.
+  const today = todayIso();
+  await createSchedule(db, actor, made["AHU-GF-01"], { title: "Monthly AHU service", workType: "preventive", frequency: "Monthly", nextDueOn: addDays(today, 5), leadDays: 7, tasks: "Check belts and bearings\nClean or replace filters\nCheck drain pan and condensate line\nRecord supply and return temperatures" });
+  await createSchedule(db, actor, made["Villa 01 split AC – living room"], { title: "Quarterly split AC service", workType: "preventive", frequency: "Quarterly", nextDueOn: addDays(today, 40), leadDays: 7, contractorId: cooling.id, tasks: "Clean filters and coil\nCheck refrigerant pressures\nClean drain line" });
   return true;
 }

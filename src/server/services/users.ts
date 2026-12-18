@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { locationNodes, rolePermissions, roles, sessions, userRoles, users, userScopes } from "@/db/schema";
+import { contractors, locationNodes, rolePermissions, roles, sessions, userRoles, users, userScopes } from "@/db/schema";
 import type { DbOrTx } from "@/server/db";
 import { type Actor, assertCan, canSeePath } from "@/server/actor";
 import { audit } from "@/server/audit";
@@ -40,7 +40,18 @@ const userSchema = z.object({
   roleIds: z.array(z.uuid()).min(1, "Assign at least one role"),
   allLocations: z.boolean(),
   locationIds: z.array(z.uuid()).default([]),
+  /** The contractor company this person works for. Contractor staff only see that company's work orders. */
+  contractorId: z.uuid().nullish().or(z.literal("")).transform((v) => v || null),
 });
+
+async function assertContractor(db: DbOrTx, actor: Actor, data: { contractorId: string | null; roleIds: string[] }, roleRows: { code: string }[]) {
+  if (data.contractorId) {
+    const [c] = await db.select().from(contractors).where(and(eq(contractors.id, data.contractorId), eq(contractors.orgId, actor.orgId)));
+    if (!c) throw invalid("Unknown contractor", { contractorId: ["Choose a contractor from the list"] });
+  } else if (roleRows.some((r) => r.code === "contractor")) {
+    throw invalid("Choose the contractor company", { contractorId: ["People with the Contractor role must belong to a contractor company"] });
+  }
+}
 
 /** A user may only hand out permissions they themselves hold. Prevents privilege escalation. */
 async function assertCanGrantRoles(db: DbOrTx, actor: Actor, roleIds: string[]) {
@@ -92,8 +103,9 @@ export async function inviteUser(db: DbOrTx, actor: Actor, input: unknown, ip?: 
   const parsed = userSchema.safeParse(input);
   if (!parsed.success) throw invalid("Please correct the highlighted fields", zodFieldErrors(parsed.error));
   const data = parsed.data;
-  await assertCanGrantRoles(db, actor, data.roleIds);
+  const roleRows = await assertCanGrantRoles(db, actor, data.roleIds);
   await assertScopes(db, actor, data);
+  await assertContractor(db, actor, data, roleRows);
   const [u] = await db
     .insert(users)
     .values({
@@ -104,6 +116,7 @@ export async function inviteUser(db: DbOrTx, actor: Actor, input: unknown, ip?: 
       fullName: data.fullName,
       jobTitle: data.jobTitle,
       allLocations: data.allLocations,
+      contractorId: data.contractorId,
       status: "invited",
     })
     .returning();
@@ -122,13 +135,14 @@ export async function updateUser(db: DbOrTx, actor: Actor, id: string, input: un
   const before = await getUser(db, actor, id);
   if (id === actor.userId && (data.roleIds.sort().join() !== before.roleIds.sort().join() || data.allLocations !== before.allLocations))
     throw forbidden("You can't change your own roles or location access. Ask another administrator.");
-  await assertCanGrantRoles(db, actor, data.roleIds);
+  const roleRows = await assertCanGrantRoles(db, actor, data.roleIds);
+  await assertContractor(db, actor, data, roleRows);
   // The actor must also hold every permission of the roles being removed, or they could strip a more senior admin.
   await assertCanGrantRoles(db, actor, before.roleIds);
   await assertScopes(db, actor, data);
   const [u] = await db
     .update(users)
-    .set({ userCode: data.userCode, employeeId: data.employeeId, email: data.email, fullName: data.fullName, jobTitle: data.jobTitle, allLocations: data.allLocations, updatedAt: new Date() })
+    .set({ userCode: data.userCode, employeeId: data.employeeId, email: data.email, fullName: data.fullName, jobTitle: data.jobTitle, allLocations: data.allLocations, contractorId: data.contractorId, updatedAt: new Date() })
     .where(eq(users.id, id))
     .returning();
   await db.delete(userRoles).where(eq(userRoles.userId, id));

@@ -17,6 +17,8 @@ export type Actor = {
   allLocations: boolean;
   /** Materialised paths of the location nodes this user is limited to. */
   scopePaths: string[];
+  /** Set for contractor staff: they only see work orders given to their company (or to them). */
+  contractorId: string | null;
 };
 
 export async function loadActor(db: DbOrTx, userId: string): Promise<Actor | null> {
@@ -51,6 +53,7 @@ export async function loadActor(db: DbOrTx, userId: string): Promise<Actor | nul
     permissions: new Set(perms.map((p) => `${p.module}:${p.action}`)),
     allLocations: u.allLocations,
     scopePaths: scopes.map((s) => s.path),
+    contractorId: u.contractorId ?? null,
   };
 }
 

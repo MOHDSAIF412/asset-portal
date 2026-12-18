@@ -11,6 +11,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/seed.ts",
+    "jobs:ppm": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/ppm-job.ts",
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",

@@ -116,3 +116,18 @@ export function addMonths(iso: string, months: number): string | null {
   target.setUTCDate(Math.min(d.getUTCDate(), lastDay));
   return toIsoDate(target);
 }
+
+export function addDays(iso: string, days: number): string | null {
+  const d = parseIsoDate(iso);
+  if (!d) return null;
+  d.setUTCDate(d.getUTCDate() + days);
+  return toIsoDate(d);
+}
+
+/** Next date on a maintenance frequency ("Weekly", "Quarterly", …). Weekly and fortnightly step by days. */
+export function addFrequency(iso: string, frequency: string): string | null {
+  if (frequency === "Weekly") return addDays(iso, 7);
+  if (frequency === "Fortnightly") return addDays(iso, 14);
+  const months = { Monthly: 1, "Bi-monthly": 2, Quarterly: 3, "Four-monthly": 4, "Half-yearly": 6, Yearly: 12, "Two-yearly": 24, "Five-yearly": 60 }[frequency];
+  return months ? addMonths(iso, months) : null;
+}

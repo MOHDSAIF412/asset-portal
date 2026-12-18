@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { documents, inspections, users, warranties } from "@/db/schema";
+import { documents, inspections, users, warranties, workOrders } from "@/db/schema";
 import type { DbOrTx } from "@/server/db";
 import { type Actor, assertCan } from "@/server/actor";
 import { audit } from "@/server/audit";
@@ -52,6 +52,7 @@ const metaSchema = z.object({
     .transform((v) => v || null),
   inspectionId: z.uuid().nullish().or(z.literal("").transform(() => null)),
   warrantyId: z.uuid().nullish().or(z.literal("").transform(() => null)),
+  workOrderId: z.uuid().nullish().or(z.literal("").transform(() => null)),
 });
 
 export async function uploadDocument(
@@ -79,6 +80,11 @@ export async function uploadDocument(
     const [w] = await db.select({ assetId: warranties.assetId }).from(warranties).where(eq(warranties.id, m.data.warrantyId));
     if (w?.assetId !== assetId) throw invalid("That warranty belongs to another asset");
   }
+  if (m.data.workOrderId) {
+    const [w] = await db.select({ assetId: workOrders.assetId, contractorId: workOrders.contractorId, assigneeId: workOrders.assigneeId }).from(workOrders).where(eq(workOrders.id, m.data.workOrderId));
+    if (w?.assetId !== assetId) throw invalid("That work order belongs to another asset");
+    if (actor.contractorId && w.contractorId !== actor.contractorId && w.assigneeId !== actor.userId) throw notFound("Work order not found");
+  }
   const safeName = file.name.replace(/[^\w.\- ()]+/g, "_").slice(-150) || `file.${type.ext}`;
   const storageKey = `${actor.orgId}/${assetId}/${randomUUID()}.${type.ext}`;
   const sha256 = createHash("sha256").update(file.bytes).digest("hex");
@@ -98,6 +104,7 @@ export async function uploadDocument(
       storageKey,
       inspectionId: m.data.inspectionId ?? null,
       warrantyId: m.data.warrantyId ?? null,
+      workOrderId: m.data.workOrderId ?? null,
       uploadedBy: actor.userId,
     })
     .returning();

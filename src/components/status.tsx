@@ -10,3 +10,20 @@ export const ConditionBadge = ({ v }: { v: string }) => <Badge tone={COND_TONE[v
 export const CriticalityBadge = ({ v }: { v: string }) => <Badge tone={CRIT_TONE[v]}>{CRITICALITY[v as keyof typeof CRITICALITY] ?? v}</Badge>;
 export const StageBadge = ({ v }: { v: string }) => <Badge tone="violet">{LIFECYCLE_STAGE[v as keyof typeof LIFECYCLE_STAGE] ?? v}</Badge>;
 export const ClassBadge = ({ v }: { v: string }) => <Badge tone={v === "maintainable" ? "blue" : "gray"}>{MAINTENANCE_CLASS[v as keyof typeof MAINTENANCE_CLASS] ?? v}</Badge>;
+
+import { WORK_PRIORITY, WORK_STATUS, WORK_TYPE } from "@/lib/domain";
+const WS_TONE: Record<string, Tone> = { open: "blue", in_progress: "violet", on_hold: "amber", completed: "orange", closed: "green", cancelled: "gray" };
+const PRI_TONE: Record<string, Tone> = { emergency: "red", high: "orange", medium: "blue", low: "gray" };
+export const WorkStatusBadge = ({ v }: { v: string }) => <Badge tone={WS_TONE[v]}>{WORK_STATUS[v as keyof typeof WORK_STATUS] ?? v}</Badge>;
+export const PriorityBadge = ({ v }: { v: string }) => <Badge tone={PRI_TONE[v]}>{WORK_PRIORITY[v as keyof typeof WORK_PRIORITY] ?? v}</Badge>;
+export const workTypeLabel = (v: string) => WORK_TYPE[v as keyof typeof WORK_TYPE] ?? v;
+
+import { daysBetween, formatDate, todayIso } from "@/lib/dates";
+export function ExpiryBadge({ date, what }: { date: string | null; what: string }) {
+  if (!date) return <span className="text-xs text-muted">{what}: not recorded</span>;
+  const d = daysBetween(todayIso(), date) ?? 0;
+  if (d < 0) return <Badge tone="red">{what} expired {formatDate(date)}</Badge>;
+  if (d <= 30) return <Badge tone="amber">{what} expires {formatDate(date)}</Badge>;
+  return <span className="text-xs text-muted">{what} to {formatDate(date)}</span>;
+}
+

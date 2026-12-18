@@ -14,7 +14,7 @@ export function Submit({ children, variant = "primary", pendingText = "Saving…
 }
 
 export function FormMessage({ state }: { state: ActionState }) {
-  if (state.error) return <Alert>{state.error}</Alert>;
+  if (state.error) return <div data-form-error><Alert>{state.error}</Alert></div>;
   if (state.ok && state.message) return <Alert tone="green">{state.message}</Alert>;
   return null;
 }

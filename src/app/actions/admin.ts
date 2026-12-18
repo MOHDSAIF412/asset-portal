@@ -17,6 +17,7 @@ function userPayload(f: FormData) {
     roleIds: f.getAll("roleIds").map(String),
     allLocations: f.get("allLocations") === "on",
     locationIds: f.getAll("locationIds").map(String),
+    contractorId: s("contractorId") || null,
   };
 }
 

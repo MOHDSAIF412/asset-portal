@@ -2,11 +2,11 @@
 import { useActionState, useState } from "react";
 import { inviteUserAction, updateUserAction, resetLinkAction, setActiveAction, unlockAction } from "@/app/actions/admin";
 import { ConfirmAction, FormMessage, Submit, TextInput } from "./forms";
-import { Alert, Button, Card, Field } from "./ui";
+import { Alert, Button, Card, Field, inputClass } from "./ui";
 
 type Role = { id: string; name: string; description: string | null };
 type Loc = { id: string; label: string; depth: number; inScope: boolean };
-type U = { id: string; userCode: string; employeeId: string | null; email: string | null; fullName: string; jobTitle: string | null; roleIds: string[]; allLocations: boolean; locationIds: string[] };
+type U = { id: string; userCode: string; employeeId: string | null; email: string | null; fullName: string; jobTitle: string | null; roleIds: string[]; allLocations: boolean; locationIds: string[]; contractorId?: string | null };
 
 function CopyLink({ link }: { link: string }) {
   const [copied, setCopied] = useState(false);
@@ -18,7 +18,7 @@ function CopyLink({ link }: { link: string }) {
   );
 }
 
-export function UserForm({ user, roles, locations, canGrantAll }: { user?: U; roles: Role[]; locations: Loc[]; canGrantAll: boolean }) {
+export function UserForm({ user, roles, locations, canGrantAll, contractors = [] }: { user?: U; roles: Role[]; locations: Loc[]; canGrantAll: boolean; contractors?: { id: string; name: string }[] }) {
   const [state, action] = useActionState(user ? updateUserAction : inviteUserAction, {});
   const [all, setAll] = useState(user?.allLocations ?? false);
   const link = state.data?.link as string | undefined;
@@ -75,6 +75,14 @@ export function UserForm({ user, roles, locations, canGrantAll }: { user?: U; ro
           </Field>
         )}
         <p className="mt-2 text-xs text-muted">Contractors and site staff should be limited to the sites they work on. Checked on the server for every request.</p>
+        <Field label="Works for contractor" htmlFor="contractorId" error={fe.contractorId} className="mt-4 max-w-md" hint="Contractor staff see only the work orders given to their company or to them. Required for the Contractor role.">
+          <select id="contractorId" name="contractorId" defaultValue={user?.contractorId ?? ""} className={inputClass}>
+            <option value="">— Our own staff —</option>
+            {contractors.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </Field>
       </Card>
       <FormMessage state={state} />
       <div className="flex justify-end"><Submit>{user ? "Save user" : "Create and get invitation link"}</Submit></div>

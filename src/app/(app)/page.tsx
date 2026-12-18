@@ -4,6 +4,8 @@ import { db } from "@/server/db";
 import { requireActor } from "@/server/request";
 import { registerSummary } from "@/server/services/dashboard";
 import { portfolioSummary } from "@/server/services/lifecycle";
+import { maintenanceStats } from "@/server/services/work-orders";
+import { ppmStats } from "@/server/services/ppm";
 import { dueInspections } from "@/server/services/inspections";
 import { HealthPill } from "@/components/health";
 import { Alert, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
@@ -11,7 +13,7 @@ import { CONDITION, CRITICALITY, OPERATIONAL_STATUS, LIFECYCLE_STAGE } from "@/l
 
 export const metadata = { title: "Dashboard" };
 
-function Kpi({ label, value, href, note }: { label: string; value: number; href?: string; note?: string }) {
+function Kpi({ label, value, href, note }: { label: string; value: number | string; href?: string; note?: string }) {
   const body = (
     <>
       <p className="text-xs font-medium text-muted">{label}</p>
@@ -53,6 +55,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const s = await registerSummary(db, actor);
   const life = actor.permissions.has("lifecycle:view") ? await portfolioSummary(db, actor) : null;
   const due = actor.permissions.has("inspections:view") ? await dueInspections(db, actor, { days: 30 }) : null;
+  const mnt = actor.permissions.has("maintenance:view") ? await maintenanceStats(db, actor) : null;
+  const ppm = actor.permissions.has("ppm:view") ? await ppmStats(db, actor) : null;
   const sp = await searchParams;
   const t = s.totals.total;
   const fromMap = (m: Record<string, number>, labels: Record<string, string>) => Object.entries(labels).map(([key, label]) => ({ key, label, n: m[key] ?? 0 })).filter((r) => r.n > 0);
@@ -94,6 +98,21 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <Kpi label="Replace in next 3 years" value={life.horizon.slice(0, 3).reduce((a, h) => a + h.count, 0)} href="/lifecycle" />
                 {due && <Kpi label="Inspections overdue" value={due.filter((d) => d.overdue).length} href="/inspections" />}
                 {due && <Kpi label="Inspections due ≤ 30 days" value={due.filter((d) => !d.overdue).length} href="/inspections?days=30" />}
+              </div>
+            </Card>
+          )}
+          {(mnt || ppm) && (
+            <Card title="Maintenance" actions={mnt ? <Link href="/work-orders" className="text-sm text-brand-600 hover:underline">Open work orders</Link> : undefined}>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                {mnt && <Kpi label="Open work orders" value={mnt.open} href="/work-orders" />}
+                {mnt && <Kpi label="Overdue work orders" value={mnt.overdue} href="/work-orders?overdue=1" />}
+                {mnt && <Kpi label="Awaiting verification" value={mnt.awaiting} href="/work-orders?status=completed" />}
+                {ppm && <Kpi label="PPM overdue" value={ppm.overdue} href="/ppm?due=overdue" />}
+                {ppm && <Kpi label="PPM due ≤ 30 days" value={ppm.due30} href="/ppm?due=30" />}
+                {ppm && <Kpi label="PPM compliance (12 mo)" value={ppm.compliance == null ? "–" : `${Math.round(ppm.compliance * 100)}%`} note={ppm.due12 ? `${ppm.done12} of ${ppm.due12} done` : "No PPM due yet"} href="/ppm" />}
+                {mnt && <Kpi label="Breakdowns (12 mo)" value={mnt.breakdowns12} href="/work-orders?workType=breakdown&status=all" />}
+                {mnt && <Kpi label="Maintenance cost (12 mo)" value={`AED ${Math.round(mnt.cost12).toLocaleString("en-US")}`} note={`${mnt.closed12} closed`} href="/work-orders?status=closed" />}
+                {mnt && <Kpi label="Downtime (12 mo)" value={`${Math.round(mnt.downtime12)} h`} href="/work-orders?status=closed" />}
               </div>
             </Card>
           )}
