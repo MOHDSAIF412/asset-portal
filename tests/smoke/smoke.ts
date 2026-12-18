@@ -303,7 +303,7 @@ async function main() {
   await step("lifecycle, inspections and warranties pages render from real data", async () => {
     await page.goto(`${BASE}/lifecycle`);
     await expectText(page, "Lifecycle Dashboard");
-    await expectText(page, "Key findings");
+    await expectText(page, "Assets by decision");
     await expectText(page, "Decision register by");
     await expectText(page, "Chiller 1");
     await shot(page, "15-lifecycle");
