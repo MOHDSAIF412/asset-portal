@@ -28,7 +28,7 @@ const NAV: { section: string; items: { href: string; label: string; perm: Permis
   {
     section: "Lifecycle",
     items: [
-    { href: "/lifecycle", label: "Lifecycle Overview", perm: "lifecycle:view" },
+    { href: "/lifecycle", label: "Lifecycle Dashboard", perm: "lifecycle:view" },
     { href: "/replacement", label: "Replacement Planning", perm: "replacement:view" },
     { href: "/disposals", label: "Disposals", perm: "disposal:view" },
     { href: "/inspections", label: "Inspections Due", perm: "inspections:view" },
@@ -68,8 +68,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     </nav>
   );
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr]">
-      <aside className="hidden border-r border-line bg-white md:block">
+    <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr] print:block">
+      <aside className="hidden border-r border-line bg-white md:block print:hidden">
         <div className="sticky top-0">
           <Link href="/" className="flex h-14 items-center gap-2 border-b border-line px-5">
             <span className="grid h-7 w-7 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">AP</span>
@@ -79,7 +79,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </aside>
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur">
+        <header className="sticky top-0 z-20 flex h-14 print:hidden items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur">
           <details className="relative md:hidden">
             <summary className="cursor-pointer list-none rounded-md border border-line px-2.5 py-1.5 text-sm">Menu</summary>
             <div className="absolute left-0 top-11 w-64 rounded-lg border border-line bg-white shadow-lg">{sidebar}</div>
