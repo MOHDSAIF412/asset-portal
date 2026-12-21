@@ -10,10 +10,9 @@ import { RECOMMENDATION_LABEL, type Recommendation } from "@/lib/engine";
 
 export const REC_COLOR: Record<string, string> = { replace: "#B71C1C", plan: "#F07A2E", overhaul: "#7B4FC4", monitor: "#D9A400", maintain: "#2E9D4F", retired: "#94A3B8" };
 export const REC_INK: Record<string, string> = { replace: "#fff", plan: "#fff", overhaul: "#fff", monitor: "#1f2937", maintain: "#fff", retired: "#fff" };
-export const SERIES = { rcn: "#3F51A8", book: "#3B9BE8", committed: "#3F51A8", pending: "#F07A2E", estimate: "#5DB0F0", other: "#3B9BE8", action: "#F07A2E" };
+export const SERIES = { rcn: "#3F51A8", pending: "#F07A2E", estimate: "#5DB0F0", other: "#3B9BE8", action: "#F07A2E" };
 export const NAVY = "#24346B";
 
-export const compact = (n: number) => (Math.abs(n) >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : Math.abs(n) >= 1e3 ? `${(n / 1e3).toFixed(Math.abs(n) >= 1e5 ? 0 : 1)}k` : `${Math.round(n)}`);
 export const pct = (x: number | null | undefined) => (x == null ? "—" : `${Math.round(x * 100)}%`);
 
 export function DecisionChip({ r, children }: { r: string; children?: ReactNode }) {
@@ -75,27 +74,28 @@ export function DecisionDonut({ data, total, href }: { data: { rec: string; n: n
   );
 }
 
-/** Two bars per row (replacement cost new vs value in place), report-style. */
-export function PairedBars({ rows, currency }: { rows: { label: string; sub?: string; href?: string; a: number; b: number }[]; currency: string }) {
-  const max = Math.max(1, ...rows.flatMap((r) => [r.a, r.b]));
+/** Assets per category split by decision (counts only). */
+export function CategoryMix({ rows }: { rows: { label: string; href?: string; mix: Record<string, number>; total: number }[] }) {
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  const order = ["replace", "plan", "overhaul", "monitor", "maintain"];
   return (
-    <div className="space-y-3">
-      {rows.map((r) => (
-        <div key={r.label} className="grid grid-cols-[minmax(7rem,11rem)_1fr] items-center gap-3">
-          <div className="min-w-0 text-xs">
-            {r.href ? <Link href={r.href} className="font-semibold text-ink hover:text-brand-600">{r.label}</Link> : <span className="font-semibold">{r.label}</span>}
-            {r.sub && <div className="truncate text-[11px] text-muted">{r.sub}</div>}
-          </div>
-          <div className="space-y-0.5">
-            {([["a", SERIES.rcn, "Replacement cost new"], ["b", SERIES.book, "Value in place"]] as const).map(([k, c, l]) => (
-              <div key={k} className="flex items-center gap-1.5" title={`${l}: ${currency} ${Math.round(r[k]).toLocaleString("en-US")}`}>
-                <div className="h-3 rounded-r" style={{ width: `${(r[k] / max) * 85}%`, minWidth: r[k] ? 2 : 0, background: c }} />
-                <span className="text-[11px] font-semibold tabular-nums text-ink">{r[k] ? compact(r[k]) : "—"}</span>
+    <div>
+      <div className="mb-3"><Legend items={order.map((r) => [REC_COLOR[r], RECOMMENDATION_LABEL[r as Recommendation]])} /></div>
+      <div className="space-y-2.5">
+        {rows.map((r) => (
+          <div key={r.label} className="grid grid-cols-[minmax(7rem,11rem)_1fr] items-center gap-3">
+            <div className="min-w-0 truncate text-xs font-semibold">{r.href ? <Link href={r.href} className="hover:text-brand-600">{r.label}</Link> : r.label}</div>
+            <div className="flex items-center gap-1.5">
+              <div className="flex h-4 gap-[2px] overflow-hidden rounded-r" style={{ width: `${(r.total / max) * 85}%`, minWidth: r.total ? 4 : 0 }}>
+                {order.map((k) =>
+                  r.mix[k] ? <div key={k} style={{ width: `${(r.mix[k] / r.total) * 100}%`, background: REC_COLOR[k] }} title={`${RECOMMENDATION_LABEL[k as Recommendation]}: ${r.mix[k]}`} /> : null,
+                )}
               </div>
-            ))}
+              <span className="text-[11px] font-bold tabular-nums text-ink">{r.total}</span>
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
@@ -146,23 +146,21 @@ export function LifeBands({ rows, overhaul, plan }: { rows: { label: string; hre
   );
 }
 
-/** Ten-year capex: stacked committed / pending / engine estimate per year. */
-export function CapexColumns({ years: raw, currency, href, byCount }: { years: { year: number; committed: number; pending: number; estimate: number; estimateAssets: number; plans: number }[]; currency: string; href: (y: number) => string; byCount?: boolean }) {
-  // Without costs, show how many assets fall due each year instead (plans as pending, the rest as engine estimate).
-  const years = byCount ? raw.map((y) => ({ ...y, committed: 0, pending: y.plans, estimate: y.estimateAssets })) : raw;
-  const max = Math.max(1, ...years.map((y) => y.committed + y.pending + y.estimate));
+/** Ten-year replacement plan: assets falling due per year (open plans vs engine estimate, counts only). */
+export function CapexColumns({ years: raw, href }: { years: { year: number; estimateAssets: number; plans: number }[]; href: (y: number) => string }) {
+  const years = raw.map((y) => ({ year: y.year, pending: y.plans, estimate: y.estimateAssets }));
+  const max = Math.max(1, ...years.map((y) => y.pending + y.estimate));
   return (
     <div>
       <div className="flex h-48 items-end gap-1.5">
         {years.map((y) => {
-          const t = y.committed + y.pending + y.estimate;
+          const t = y.pending + y.estimate;
           return (
-            <Link key={y.year} href={href(y.year)} className="group flex h-full flex-1 flex-col items-center justify-end" title={byCount ? `${y.year}: ${y.plans} open plans, ${y.estimateAssets} assets due with no plan` : `${y.year}: ${currency} ${Math.round(t).toLocaleString("en-US")} (committed ${compact(y.committed)}, pending ${compact(y.pending)}, estimate ${compact(y.estimate)} for ${y.estimateAssets} assets)`}>
-              <span className="mb-1 text-[10px] font-semibold tabular-nums text-ink">{t ? (byCount ? t : compact(t)) : ""}</span>
+            <Link key={y.year} href={href(y.year)} className="group flex h-full flex-1 flex-col items-center justify-end" title={`${y.year}: ${y.pending} open plans, ${y.estimate} assets due with no plan`}>
+              <span className="mb-1 text-[10px] font-semibold tabular-nums text-ink">{t || ""}</span>
               <div className="flex w-full flex-col-reverse gap-[2px] group-hover:opacity-85" style={{ height: `${(t / max) * 80}%` }}>
-                {([["committed", SERIES.committed], ["pending", SERIES.pending], ["estimate", SERIES.estimate]] as const).map(([k, c], i, arr) =>
-                  y[k] > 0 ? <div key={k} className={i === arr.length - 1 || arr.slice(i + 1).every(([kk]) => !y[kk]) ? "rounded-t" : ""} style={{ height: `${(y[k] / t) * 100}%`, background: c, minHeight: 2 }} /> : null,
-                )}
+                {y.pending > 0 && <div className={y.estimate ? "" : "rounded-t"} style={{ height: `${(y.pending / t) * 100}%`, background: SERIES.pending, minHeight: 2 }} />}
+                {y.estimate > 0 && <div className="rounded-t" style={{ height: `${(y.estimate / t) * 100}%`, background: SERIES.estimate, minHeight: 2 }} />}
               </div>
               <span className="mt-1 text-[10px] tabular-nums text-muted">{y.year}</span>
             </Link>
@@ -170,7 +168,7 @@ export function CapexColumns({ years: raw, currency, href, byCount }: { years: {
         })}
       </div>
       <div className="mt-2">
-        <Legend items={byCount ? [[SERIES.pending, "Open replacement plans"], [SERIES.estimate, "Due by the engine, no plan yet"]] : [[SERIES.committed, "Committed (approved / ordered)"], [SERIES.pending, "Pending approval"], [SERIES.estimate, "Engine estimate, no plan yet"]]} />
+        <Legend items={[[SERIES.pending, "Open replacement plans"], [SERIES.estimate, "Due by the engine, no plan yet"]]} />
       </div>
     </div>
   );

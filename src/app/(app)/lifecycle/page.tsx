@@ -7,7 +7,7 @@ import { Table, btnClass, cx, inputBase, td, th } from "@/components/ui";
 import { HealthPill } from "@/components/health";
 import { CriticalityBadge } from "@/components/status";
 import { PrintButton } from "@/components/print-button";
-import { CapexColumns, DecisionChip, DecisionDonut, HealthLifeScatter, Legend, LifeBands, LifeHistogram, MixBar, NAVY, PairedBars, REC_COLOR, SERIES, SectionTitle, compact, pct } from "@/components/lifecycle-charts";
+import { CapexColumns, CategoryMix, DecisionChip, DecisionDonut, HealthLifeScatter, Legend, LifeBands, LifeHistogram, MixBar, NAVY, REC_COLOR, SectionTitle, pct } from "@/components/lifecycle-charts";
 import { CRITICALITY } from "@/lib/domain";
 import { RECOMMENDATION_LABEL, STAGE_LABEL } from "@/lib/engine";
 import { formatDate } from "@/lib/dates";
@@ -23,9 +23,7 @@ export default async function LifecyclePage({ searchParams }: { searchParams: Pr
   const actor = await requireActor("lifecycle:view");
   const f = parseDashFilters(await searchParams);
   const d = await lifecycleDashboard(db, actor, f);
-  const cur = d.currency;
-  const money = (n: number) => `${cur} ${compact(n)}`;
-  const costed = d.kpi.rcnKnown > 0;
+  // No money on this page by the user's choice: every figure is a count of assets.
   const capexAssets3 = d.capex ? d.capex.years.slice(0, 3).reduce((s, y) => s + y.estimateAssets + y.plans, 0) : 0;
   const base = [f.locationId && `locationId=${f.locationId}`, f.categoryId && `categoryId=${f.categoryId}`, f.criticality && `criticality=${f.criticality}`].filter(Boolean) as string[];
   const reg = (...extra: string[]) => `/assets?${[...base, ...extra].join("&")}`;
@@ -53,23 +51,10 @@ export default async function LifecyclePage({ searchParams }: { searchParams: Pr
           </div>
         </div>
         <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
-          {costed ? (
-            <>
-              <Hero value={money(d.kpi.replaceRcn)} color="#FF7A6B" label={`replace now · ${plural(d.kpi.replace, "asset")}`} href={reg("recommendation=replace", "sort=risk", "dir=desc")} />
-              <Hero value={money(d.kpi.planRcn)} color="#F7B267" label={`plan replacement · ${plural(d.kpi.plan, "asset")}`} href={reg("recommendation=plan", "sort=risk", "dir=desc")} />
-            </>
-          ) : (
-            <>
-              <Hero value={plural(d.kpi.replace, "asset")} color="#FF7A6B" label="replace now" href={reg("recommendation=replace", "sort=risk", "dir=desc")} />
-              <Hero value={plural(d.kpi.plan, "asset")} color="#F7B267" label={`plan replacement · ${d.kpi.planNoPlan} without a plan`} href={reg("recommendation=plan", "sort=risk", "dir=desc")} />
-            </>
-          )}
+          <Hero value={plural(d.kpi.replace, "asset")} color="#FF7A6B" label="replace now" href={reg("recommendation=replace", "sort=risk", "dir=desc")} />
+          <Hero value={plural(d.kpi.plan, "asset")} color="#F7B267" label={`plan replacement · ${d.kpi.planNoPlan} without a plan`} href={reg("recommendation=plan", "sort=risk", "dir=desc")} />
           <Hero value={plural(d.kpi.beyondLife, "asset")} color="#FFFFFF" label={`beyond design life${d.kpi.beyondCritical ? ` · ${d.kpi.beyondCritical} critical or high` : ""}`} href={reg("stage=beyond_design_life", "sort=risk", "dir=desc")} />
-          {costed && showCapex && d.kpi.capex10 != null ? (
-            <Hero value={money(d.kpi.capex10)} color="#7CC4FA" label="capex next 10 years" href="/replacement" />
-          ) : (
-            <Hero value={d.kpi.avgHealth == null ? "—" : `${d.kpi.avgHealth}/100`} color="#7CC4FA" label={`average health · ${d.kpi.scored} scored`} />
-          )}
+          <Hero value={d.kpi.avgHealth == null ? "—" : `${d.kpi.avgHealth}/100`} color="#7CC4FA" label={`average health · ${d.kpi.scored} scored`} />
         </div>
       </section>
       <div className="h-1.5" style={{ background: STRIPE }} />
@@ -110,10 +95,10 @@ export default async function LifecyclePage({ searchParams }: { searchParams: Pr
 
         {/* KPI tiles ---------------------------------------------------- */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <Tile color={NAVY} value={costed ? money(d.kpi.rcn) : "Not recorded"} label={`Replacement cost new · ${d.kpi.rcnKnown} of ${d.active} costed`} href={costed ? undefined : "/reports/missing-information"} />
-          <Tile color="#3B9BE8" value={d.kpi.bookKnown ? money(d.kpi.book) : "Not known"} label={d.kpi.bookKnown ? `Value in place${d.kpi.bookPctOfNew != null ? ` · ${pct(d.kpi.bookPctOfNew)} of new` : ""}` : "Value in place · needs cost, life and start date"} />
+          <Tile color={NAVY} value={plural(d.kpi.replace + d.kpi.plan, "asset")} label={`To plan or replace · ${d.active ? pct((d.kpi.replace + d.kpi.plan) / d.active) : "—"} of active`} />
+          <Tile color="#3B9BE8" value={plural(d.unknownLife, "asset")} label="Age unknown · add install date" href={reg("stage=unknown_age")} />
           {showCapex ? (
-            <Tile color="#F07A2E" value={costed ? money(d.kpi.capex3 ?? 0) : plural(capexAssets3, "asset")} label={costed ? "Capex next 3 years" : "Due for replacement in 3 years"} href="/replacement" />
+            <Tile color="#F07A2E" value={plural(capexAssets3, "asset")} label="Due for replacement in 3 years" href="/replacement" />
           ) : (
             <Tile color="#F07A2E" value={plural(d.kpi.plan, "asset")} label="Plan replacement" />
           )}
@@ -137,7 +122,7 @@ export default async function LifecyclePage({ searchParams }: { searchParams: Pr
                     <Link href={reg(`recommendation=${r.rec}`, "sort=risk", "dir=desc")} className="group flex items-center justify-between gap-2">
                       <DecisionChip r={r.rec} />
                       <span className="text-right text-xs tabular-nums">
-                        <strong className="text-sm text-ink group-hover:text-brand-600">{r.n}</strong> <span className="text-muted">{r.rcn ? `· ${money(r.rcn)}` : ""}</span>
+                        <strong className="text-sm text-ink group-hover:text-brand-600">{r.n}</strong> <span className="text-muted">{d.active ? `· ${pct(r.n / d.active)}` : ""}</span>
                       </span>
                     </Link>
                   </li>
@@ -165,16 +150,8 @@ export default async function LifecyclePage({ searchParams }: { searchParams: Pr
         {/* Value + life by category -------------------------------------- */}
         <div className="grid gap-6 lg:grid-cols-2">
           <Panel>
-            <SectionTitle note={`${cur}, excl. VAT`}>Replacement cost vs value in place</SectionTitle>
-            <div className="mb-3"><Legend items={[[SERIES.rcn, "Replacement cost new"], [SERIES.book, "Value in place (book)"]]} /></div>
-            {!costed ? (
-              <p className="rounded-md bg-slate-50 p-4 text-sm text-muted">
-                No costs recorded yet.{" "}
-                <Link href="/reports/missing-information" className="text-brand-600 hover:underline">Missing information report</Link>
-              </p>
-            ) : (
-            <PairedBars currency={cur} rows={d.categories.slice(0, 8).map((c) => ({ label: c.label, sub: `${c.assets} assets${c.action ? ` · ${c.action} to plan/replace` : ""}`, href: c.href ? here(c.href) : undefined, a: c.rcn, b: c.bookValue }))} />
-            )}
+            <SectionTitle note="number of assets by decision">Decisions by category</SectionTitle>
+            <CategoryMix rows={d.categories.slice(0, 8).map((c) => ({ label: c.label, href: c.href ? here(c.href) : undefined, mix: c.mix, total: c.assets }))} />
           </Panel>
           <Panel>
             <SectionTitle note="average share of design life used">Life used vs decision bands</SectionTitle>
@@ -186,13 +163,12 @@ export default async function LifecyclePage({ searchParams }: { searchParams: Pr
         <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
           {showCapex && d.capex ? (
             <Panel>
-              <SectionTitle note={costed ? `escalated ${d.escalationPct}% a year` : "assets due per year (no costs recorded)"}>10-year capital plan</SectionTitle>
-              <CapexColumns byCount={!costed} years={d.capex.years} currency={cur} href={(y) => reg(`replacementYear=${y}`, "sort=risk", "dir=desc")} />
-              {d.capex.mixedCurrencies && <p className="mt-2 text-xs text-amber-800">Several currencies in scope; amounts are added without conversion.</p>}
+              <SectionTitle note="number of assets due each year">10-year replacement plan</SectionTitle>
+              <CapexColumns years={d.capex.years} href={(y) => reg(`replacementYear=${y}`, "sort=risk", "dir=desc")} />
             </Panel>
           ) : (
             <Panel>
-              <SectionTitle>10-year capital plan</SectionTitle>
+              <SectionTitle>10-year replacement plan</SectionTitle>
               <p className="text-sm text-muted">Your role can&apos;t see replacement planning.</p>
             </Panel>
           )}
@@ -211,12 +187,12 @@ export default async function LifecyclePage({ searchParams }: { searchParams: Pr
 
         {/* Register by location ------------------------------------------- */}
         <div>
-          <SectionTitle note={costed ? "highest value needing action first" : "most assets needing action first"}>Decision register by {d.locationGroupLabel}</SectionTitle>
-          <RegisterTable costed={costed} rows={d.locations} money={money} here={here} th2={th2} />
+          <SectionTitle note="most assets needing action first">Decision register by {d.locationGroupLabel}</SectionTitle>
+          <RegisterTable rows={d.locations} here={here} th2={th2} />
         </div>
         <div>
-          <SectionTitle note={costed ? "highest value needing action first" : "most assets needing action first"}>Decision register by category</SectionTitle>
-          <RegisterTable costed={costed} rows={d.categories} money={money} here={here} th2={th2} />
+          <SectionTitle note="most assets needing action first">Decision register by category</SectionTitle>
+          <RegisterTable rows={d.categories} here={here} th2={th2} />
         </div>
 
         {/* Highest risk ---------------------------------------------------- */}
@@ -228,7 +204,7 @@ export default async function LifecyclePage({ searchParams }: { searchParams: Pr
             <Table>
               <thead style={{ background: NAVY }}>
                 <tr>
-                  {["Asset", "Location", "Health", "Life used", "Est. life left", "Replacement cost", "Plan", "Decision"].map((h) => (
+                  {["Asset", "Location", "Health", "Life used", "Est. life left", "Plan", "Decision"].map((h) => (
                     <th key={h} className={th2}>{h}</th>
                   ))}
                 </tr>
@@ -245,7 +221,6 @@ export default async function LifecyclePage({ searchParams }: { searchParams: Pr
                     <td className={td}><HealthPill h={t.health} /></td>
                     <td className={`${td} tabular-nums`}>{pct(t.lifeUsed)}</td>
                     <td className={`${td} tabular-nums`}>{t.remaining == null ? "—" : `${Math.round(t.remaining)} yrs`}</td>
-                    <td className={`${td} text-right tabular-nums`}>{t.rcn == null ? "—" : Math.round(t.rcn).toLocaleString("en-US")}</td>
                     <td className={`${td} text-xs`}>{t.planned ? <span className="text-emerald-700">Open plan</span> : t.rec === "replace" || t.rec === "plan" ? <span className="font-semibold text-red-700">None</span> : "—"}</td>
                     <td className={td}><DecisionChip r={t.rec} /></td>
                   </tr>
@@ -287,13 +262,13 @@ function Tile({ value, label, color, href }: { value: string; label: string; col
 
 const Panel = ({ children }: { children: React.ReactNode }) => <section className="rounded-lg bg-white p-5 shadow-sm ring-1 ring-line print:break-inside-avoid">{children}</section>;
 
-function RegisterTable({ rows, money, here, th2, costed }: { rows: { key: string; label: string; href: string; assets: number; rcn: number; bookValue: number; avgHealth: number | null; avgLifeUsed: number | null; action: number; actionRcn: number; mix: Record<string, number> }[]; money: (n: number) => string; here: (k: string) => string; th2: string; costed: boolean }) {
-  const tot = rows.reduce((a, r) => ({ assets: a.assets + r.assets, rcn: a.rcn + r.rcn, book: a.book + r.bookValue, action: a.action + r.action, actionRcn: a.actionRcn + r.actionRcn }), { assets: 0, rcn: 0, book: 0, action: 0, actionRcn: 0 });
+function RegisterTable({ rows, here, th2 }: { rows: { key: string; label: string; href: string; assets: number; avgHealth: number | null; avgLifeUsed: number | null; action: number; mix: Record<string, number> }[]; here: (k: string) => string; th2: string }) {
+  const tot = rows.reduce((a, r) => ({ assets: a.assets + r.assets, action: a.action + r.action }), { assets: 0, action: 0 });
   return (
     <Table>
       <thead style={{ background: NAVY }}>
         <tr>
-          {["Name", "Assets", ...(costed ? ["Replacement cost", "Value in place"] : []), "Health", "Life used", "Decision mix", "Plan / replace", ...(costed ? ["Cost to plan / replace"] : [])].map((h) => (
+          {["Name", "Assets", "Health", "Life used", "Decision mix", "Plan / replace"].map((h) => (
             <th key={h} className={`${th2.replace("whitespace-nowrap", "")} align-bottom`}>{h}</th>
           ))}
         </tr>
@@ -303,23 +278,17 @@ function RegisterTable({ rows, money, here, th2, costed }: { rows: { key: string
           <tr key={r.key} className="odd:bg-slate-50/60">
             <td className={`${td} min-w-44 font-medium`}>{r.href ? <Link href={here(r.href)} className="hover:text-brand-600">{r.label}</Link> : r.label}</td>
             <td className={`${td} text-right tabular-nums`}>{r.assets}</td>
-            {costed && <td className={`${td} text-right tabular-nums`}>{r.rcn ? Math.round(r.rcn).toLocaleString("en-US") : "—"}</td>}
-            {costed && <td className={`${td} text-right tabular-nums font-semibold`}>{r.bookValue ? Math.round(r.bookValue).toLocaleString("en-US") : "—"}</td>}
             <td className={td}><HealthPill h={r.avgHealth} /></td>
             <td className={`${td} text-right tabular-nums`}>{pct(r.avgLifeUsed)}</td>
             <td className={`${td} w-32`}><MixBar mix={r.mix} total={r.assets} /></td>
             <td className={`${td} text-right tabular-nums`}>{r.action || "—"}</td>
-            {costed && <td className={`${td} text-right tabular-nums font-semibold`}>{r.actionRcn ? Math.round(r.actionRcn).toLocaleString("en-US") : "—"}</td>}
           </tr>
         ))}
         <tr className="bg-slate-100 font-bold">
           <td className={td}>Total</td>
           <td className={`${td} text-right tabular-nums`}>{tot.assets}</td>
-          {costed && <td className={`${td} text-right tabular-nums`}>{tot.rcn ? Math.round(tot.rcn).toLocaleString("en-US") : "—"}</td>}
-          {costed && <td className={`${td} text-right tabular-nums`}>{tot.book ? Math.round(tot.book).toLocaleString("en-US") : "—"}</td>}
           <td className={td} colSpan={3} />
           <td className={`${td} text-right tabular-nums`}>{tot.action}</td>
-          {costed && <td className={`${td} text-right tabular-nums`} title={money(tot.actionRcn)}>{tot.actionRcn ? Math.round(tot.actionRcn).toLocaleString("en-US") : "—"}</td>}
         </tr>
       </tbody>
     </Table>
