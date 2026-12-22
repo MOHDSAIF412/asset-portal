@@ -13,7 +13,7 @@ export default async function ImportPage() {
   const canExport = actor.permissions.has("assets:export") || actor.permissions.has("import_export:export");
   return (
     <>
-      <PageHeader title="Import & Export" subtitle="Bulk-load or correct the asset register from Excel or CSV." />
+      <PageHeader title="Import and export" crumbs={[{ href: "/assets", label: "Asset register" }, { label: "Import and export" }]} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title="1. Get the template">
           <p className="mb-3 text-sm text-muted">The template&apos;s Reference sheet lists your valid category codes, discipline codes, location paths and technical fields.</p>
@@ -27,7 +27,7 @@ export default async function ImportPage() {
       </div>
       <Card title="Recent imports" className="mt-4" pad={false}>
         {batches.length === 0 ? (
-          <p className="p-4 text-sm text-muted">No imports yet.</p>
+          <p className="p-5 text-sm text-muted">No imports yet.</p>
         ) : (
           <Table>
             <thead>

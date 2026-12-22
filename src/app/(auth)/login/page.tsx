@@ -12,15 +12,15 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   return (
     <>
-      <h1 className="mb-1 text-lg font-semibold">Sign in</h1>
-      <p className="mb-5 text-sm text-muted">Use the User ID or employee ID your administrator gave you.</p>
+      <h1 className="mb-2 text-[32px] font-semibold leading-tight tracking-[-0.02em]">Sign in</h1>
+      <p className="mb-7 text-sm text-muted">With the user ID or employee ID from your administrator.</p>
       {sp.set && (
         <div className="mb-4">
           <Alert tone="green">Password set. Sign in with your new password.</Alert>
         </div>
       )}
       <LoginForm />
-      <p className="mt-5 text-xs text-muted">
+      <p className="mt-6 text-sm text-muted">
         {smtpConfigured() ? (
           <Link href="/forgot" className="text-brand-600 hover:underline">Forgot your password?</Link>
         ) : (

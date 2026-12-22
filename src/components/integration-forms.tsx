@@ -37,7 +37,7 @@ export function NewApiKey() {
       {key && <ShowOnce label="Your new API key." value={key} testId="new-api-key" />}
       <form action={action} className="flex flex-wrap items-end gap-3" noValidate>
         <TextInput name="name" label="Used by" state={state} placeholder="e.g. Power BI" className="w-64" />
-        <TextInput name="expiresInDays" label="Expires after (days)" state={state} inputMode="numeric" defaultValue="365" className="w-40" hint="Blank = never" />
+        <TextInput name="expiresInDays" label="Expires after (days)" state={state} inputMode="numeric" defaultValue="365" placeholder="Never" className="w-40" />
         <label className="flex items-center gap-2 pb-2 text-sm">
           <input type="checkbox" name="readOnly" defaultChecked /> Read-only
         </label>

@@ -10,7 +10,7 @@ export default async function MfaPage() {
   if (!(await getMfaCookie())) redirect("/login");
   return (
     <>
-      <h1 className="mb-1 text-lg font-semibold">Enter your code</h1>
+      <h1 className="mb-2 text-[32px] font-semibold leading-tight tracking-[-0.02em]">Enter your code</h1>
       <p className="mb-5 text-sm text-muted">Open your authenticator app and enter the 6-digit code for Asset Portal. Lost your phone? Use one of your recovery codes.</p>
       <MfaForm />
       <p className="mt-5 text-xs text-muted">

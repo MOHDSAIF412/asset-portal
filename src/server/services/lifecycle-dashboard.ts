@@ -256,7 +256,7 @@ export async function lifecycleDashboard(db: DbOrTx, actor: Actor, f: DashFilter
         avgLifeUsed: g.lifeUsedN ? g.lifeUsedSum / g.lifeUsedN : null,
         avgHealth: g.healthN ? Math.round(g.healthSum / g.healthN) : null,
       }))
-      .sort((a, b) => b.actionRcn - a.actionRcn || b.action - a.action || b.rcn - a.rcn || b.assets - a.assets);
+      .sort((a, b) => b.action - a.action || b.assets - a.assets || a.label.localeCompare(b.label));
 
   const categories = finish(byCat);
   const locations = finish(byLoc);

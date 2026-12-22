@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { db } from "@/server/db";
+import { AssetCell } from "@/components/asset-cell";
 import { requireActor } from "@/server/request";
 import { expiringWarranties } from "@/server/services/warranties";
 import { Badge, btnClass, Card, inputBase, PageHeader, Table, td, th } from "@/components/ui";
@@ -18,7 +18,7 @@ export default async function Warranties({ searchParams }: { searchParams: Promi
     <>
       <PageHeader title="Warranties" subtitle={`Ending in the next ${days} days, and ended in the last 30 days`} />
       <Card pad={false}>
-        <form className="flex flex-wrap items-end gap-2 border-b border-line p-3">
+        <form className="flex flex-wrap items-end gap-2 border-b border-line p-4">
           <select name="days" defaultValue={String(days)} className={`${inputBase} w-auto`} aria-label="Look ahead">
             {[30, 90, 180, 365].map((d) => (
               <option key={d} value={d}>Next {d} days</option>
@@ -27,7 +27,7 @@ export default async function Warranties({ searchParams }: { searchParams: Promi
           <button className={btnClass("primary")}>Apply</button>
         </form>
         {rows.length === 0 ? (
-          <p className="p-4 text-sm text-muted">No warranties end in this window. Warranties are added on each asset&apos;s Warranty tab.</p>
+          <p className="p-5 text-sm text-muted">No warranties end in this window. Warranties are added on each asset&apos;s Warranty tab.</p>
         ) : (
           <Table>
             <thead>
@@ -50,12 +50,11 @@ export default async function Warranties({ searchParams }: { searchParams: Promi
                       {r.expired ? <Badge tone="red">Ended {-d} days ago</Badge> : <Badge tone={d <= 30 ? "orange" : "amber"}>in {d} days</Badge>}
                     </td>
                     <td className={td}>
-                      <Link href={`/assets/${r.assetId}?tab=warranty`} className="font-mono text-xs text-brand-600 hover:underline">{r.assetCode}</Link>
-                      <div className="font-medium">{r.name}</div>
+                      <AssetCell href={`/assets/${r.assetId}?tab=warranty`} code={r.assetCode} name={r.name} />
                     </td>
                     <td className={td}>{r.provider}</td>
                     <td className={td}>{r.reference ?? "—"}</td>
-                    <td className={`${td} max-w-64 text-xs text-muted`}>{r.locationLabel.split(" › ").slice(2).join(" › ") || r.locationLabel}</td>
+                    <td className={`${td} max-w-64 text-[13px] text-muted`}>{r.locationLabel.split(" › ").slice(2).join(" › ") || r.locationLabel}</td>
                     <td className={td}><CriticalityBadge v={r.criticality} /></td>
                   </tr>
                 );

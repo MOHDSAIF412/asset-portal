@@ -4,14 +4,14 @@ import { getMaintenanceSettings } from "@/server/services/work-orders";
 import { Card, PageHeader } from "@/components/ui";
 import { MaintenanceSettingsForm } from "@/components/maintenance-forms";
 
-export const metadata = { title: "Maintenance Settings" };
+export const metadata = { title: "Maintenance rules" };
 
 export default async function MaintenanceSettingsPage() {
   const actor = await requireActor("settings:manage");
   const s = await getMaintenanceSettings(db, actor.orgId);
   return (
     <>
-      <PageHeader title="Maintenance Settings" subtitle="How work orders are verified and when PPM work orders are raised. Changes are audited." />
+      <PageHeader title="Maintenance rules" subtitle="How work orders are verified and when PPM work orders are raised." />
       <Card>
         <MaintenanceSettingsForm selfVerify={s.selfVerify} ppmLeadDays={s.ppmLeadDays} />
       </Card>

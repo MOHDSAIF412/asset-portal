@@ -4,7 +4,7 @@ import { loadEngineSettings } from "@/server/services/lifecycle";
 import { PageHeader } from "@/components/ui";
 import { EngineSettingsForm, ResetEngineSettings } from "@/components/engine-settings-form";
 
-export const metadata = { title: "Lifecycle Settings" };
+export const metadata = { title: "Lifecycle rules" };
 
 export default async function LifecycleSettings() {
   const actor = await requireActor("settings:manage");
@@ -12,8 +12,8 @@ export default async function LifecycleSettings() {
   return (
     <>
       <PageHeader
-        title="Lifecycle Settings"
-        subtitle="How the engine scores health and recommends replacement. Design lives are set per category under Categories & Types."
+        title="Lifecycle rules"
+        subtitle="How the engine scores health and recommends replacement. Design lives are set per category under Categories."
         actions={<ResetEngineSettings />}
       />
       <EngineSettingsForm s={s} />

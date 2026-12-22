@@ -82,7 +82,7 @@ export function RaiseWorkOrderForm({ assetId, maintainable, contractors, people,
 
 export function AssignDialog({ id, contractors, people, contractorId, assigneeId, canChangeContractor }: { id: string; contractors: Opt[]; people: Person[]; contractorId: string | null; assigneeId: string | null; canChangeContractor: boolean }) {
   return (
-    <DialogForm trigger="Assign" title="Assign work order" action={assignWorkOrderAction}>
+    <DialogForm trigger="Assign" size="md" title="Assign work order" action={assignWorkOrderAction}>
       {(s) => (
         <>
           <input type="hidden" name="id" value={id} />
@@ -222,7 +222,7 @@ export function WorkOrderUpload({ id, assetId, accept }: { id: string; assetId: 
 export function PastServiceDialog({ assetId, contractors, today, maintainable }: { assetId: string; contractors: Opt[]; today: string; maintainable: boolean }) {
   const types = opts(WORK_TYPE).filter(([k]) => maintainable || (k !== "preventive" && k !== "planned"));
   return (
-    <DialogForm trigger="Record past service" title="Record past service" action={recordPastServiceAction} submitLabel="Add to history">
+    <DialogForm trigger="Record past service" size="md" title="Record past service" action={recordPastServiceAction} submitLabel="Add to history">
       {(s) => (
         <div className="grid gap-3 sm:grid-cols-2">
           <input type="hidden" name="assetId" value={assetId} />

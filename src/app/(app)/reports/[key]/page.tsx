@@ -112,7 +112,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         }
       />
       <Card pad={false}>
-        <form className="flex flex-wrap items-end gap-3 border-b border-line p-3">
+        <form className="flex flex-wrap items-end gap-3 border-b border-line p-4">
           {def.range && (
             <>
               <label className="text-xs text-muted">

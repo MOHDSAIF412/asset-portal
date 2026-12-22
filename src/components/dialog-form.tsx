@@ -39,9 +39,9 @@ export function DialogForm({
         {trigger}
       </Button>
       {open && (
-        <dialog ref={ref} onClose={() => setOpen(false)} className="m-auto w-[min(94vw,34rem)] rounded-lg border border-line p-0 shadow-xl">
-          <form action={formAction} className="space-y-4 p-5" noValidate>
-            <h3 className="text-base font-semibold">{title}</h3>
+        <dialog ref={ref} onClose={() => setOpen(false)} className="m-auto max-h-[92dvh] w-[min(94vw,34rem)] overflow-y-auto rounded-lg p-0 text-ink shadow-pop">
+          <form action={formAction} className="space-y-4 p-6" noValidate>
+            <h3 className="text-lg font-semibold">{title}</h3>
             {children(state)}
             <FormMessage state={state.ok ? {} : state} />
             <div className="flex justify-end gap-2">

@@ -1,25 +1,109 @@
 @import "tailwindcss";
+@import "@fontsource-variable/archivo/wght.css";
 
+/*
+ * Design tokens. Two rules hold the look together:
+ *  - petrol (brand) is the interface: navigation, links, primary buttons, focus;
+ *  - red, orange, amber and violet are kept for assets and jobs that need someone to act.
+ * The slate ramp is overridden with a neutral that leans slightly towards petrol, so every
+ * screen that uses slate-* follows the theme.
+ */
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --color-brand-50: #eef4ff;
-  --color-brand-100: #d9e6ff;
-  --color-brand-500: #2f6bed;
-  --color-brand-600: #1f56d1;
-  --color-brand-700: #1a45a8;
-  --color-ink: #0f1b2d;
-  --color-muted: #5b6678;
-  --color-line: #e3e7ee;
-  --color-canvas: #f6f8fb;
+  --font-sans: "Archivo Variable", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --color-brand-50: #e9f4f2;
+  --color-brand-100: #cfe7e3;
+  --color-brand-200: #a3d1ca;
+  --color-brand-300: #6bb5ab;
+  --color-brand-500: #1a8578;
+  --color-brand-600: #0b6b62;
+  --color-brand-700: #08544e;
+  --color-brand-900: #0b3435;
+  --color-brand-950: #072627;
+
+  --color-ink: #14211f;
+  --color-muted: #586763;
+  --color-line: #e0e6e4;
+  --color-canvas: #f3f6f5;
+
+  --color-slate-50: #f6f8f7;
+  --color-slate-100: #edf1f0;
+  --color-slate-200: #dde4e2;
+  --color-slate-300: #c3cecb;
+  --color-slate-400: #8d9b97;
+  --color-slate-500: #6a7975;
+  --color-slate-600: #4c5a56;
+  --color-slate-700: #384541;
+
+  /* Signal colours, matched to the chart palette in lifecycle-charts.tsx. */
+  --color-red-50: #fdf3f1;
+  --color-red-100: #fae1dc;
+  --color-red-200: #f0bfb6;
+  --color-red-500: #d6503d;
+  --color-red-600: #c4321f;
+  --color-red-700: #a82817;
+  --color-red-800: #8a2114;
+  --color-orange-50: #fdf5eb;
+  --color-orange-100: #fbe7d0;
+  --color-orange-500: #ea8a2f;
+  --color-orange-700: #a5530f;
+  --color-orange-800: #8a4510;
+  --color-orange-900: #74390c;
+  --color-amber-50: #fcf8e8;
+  --color-amber-100: #f8edc4;
+  --color-amber-200: #ecd98f;
+  --color-amber-500: #d9ae1e;
+  --color-amber-800: #75590a;
+  --color-amber-900: #5f4808;
+  --color-violet-100: #e9e4f7;
+  --color-violet-600: #7a5cc9;
+  --color-violet-800: #523a96;
+
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+
+  --shadow-card: 0 1px 2px rgb(11 52 53 / 0.05);
+  --shadow-pop: 0 12px 32px -8px rgb(11 52 53 / 0.28), 0 2px 6px rgb(11 52 53 / 0.08);
 }
 
-html { -webkit-text-size-adjust: 100%; }
-body { @apply bg-canvas text-ink antialiased; font-feature-settings: "tnum" 1; }
-:focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
-dialog::backdrop { background: rgb(15 27 45 / 0.45); }
+html { -webkit-text-size-adjust: 100%; color-scheme: light; accent-color: var(--color-brand-600); }
+body { @apply bg-canvas text-ink antialiased; font-variant-numeric: tabular-nums; }
+h1, h2, h3 { text-wrap: balance; }
+/* In the base layer, so inputs that draw their own ring can switch it off. */
+@layer base { :focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; } }
+dialog::backdrop { background: rgb(7 38 39 / 0.5); }
+summary::-webkit-details-marker { display: none; }
+
+/* Asset, work order and category codes: same face as the text, spaced a little, never broken. */
+.font-mono:not(input, code, pre, ul) { font-family: inherit; font-weight: 550; letter-spacing: 0.01em; }
+
+/* One chevron for every select, instead of each browser's own. */
+select:not([multiple]) {
+  appearance: none;
+  padding-right: 2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23586763' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  text-overflow: ellipsis;
+}
+input[type="file"]::file-selector-button {
+  margin-right: 0.75rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: var(--color-slate-100);
+  padding: 0.25rem 0.75rem;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
 
 /* Lifecycle dashboard print: keep headings with what follows, keep rows whole. */
 @media print {
+  body { background: #fff; }
+  .lifecycle-dash { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .lifecycle-dash h2 { break-after: avoid; }
   .lifecycle-dash h2 + * , .lifecycle-dash div:has(> h2) { break-after: avoid; }
   .lifecycle-dash tr { break-inside: avoid; }

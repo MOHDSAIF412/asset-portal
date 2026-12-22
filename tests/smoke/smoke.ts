@@ -111,7 +111,7 @@ async function main() {
     await expectText(page, "Maintenance class");
     await expectText(page, /\d+\.\d years/);
     await shot(page, "04-profile");
-    await page.getByRole("link", { name: /Lifecycle timeline/ }).click();
+    await page.getByRole("link", { name: "Timeline", exact: true }).click();
     await expectText(page, "Asset created");
     await page.getByRole("link", { name: "Details" }).click();
     await expectText(page, "Cooling capacity");
@@ -302,10 +302,11 @@ async function main() {
   });
   await step("lifecycle, inspections and warranties pages render from real data", async () => {
     await page.goto(`${BASE}/lifecycle`);
-    await expectText(page, "Lifecycle Dashboard");
+    await page.getByRole("heading", { name: "Lifecycle", exact: true }).waitFor();
     await expectText(page, "Assets by decision");
-    await expectText(page, "Decision register by");
+    await expectText(page, "Highest risk first");
     await expectText(page, "Chiller 1");
+    if (/AED/.test(await page.locator("main").innerText())) throw new Error("a cost is shown on the lifecycle page");
     await shot(page, "15-lifecycle");
     await page.goto(`${BASE}/inspections`);
     await expectText(page, "Chiller 1");
@@ -336,7 +337,7 @@ async function main() {
   await step("dashboard shows the maintenance figures", async () => {
     await page.goto(`${BASE}/`);
     await expectText(page, "Open work orders");
-    await expectText(page, "PPM compliance (12 mo)");
+    await expectText(page, "PPM compliance, 12 months");
   });
   await step("PPM cannot be added to a non-maintainable asset", async () => {
     await page.goto(`${BASE}/assets?q=Reception%20desk`);
@@ -607,11 +608,13 @@ async function main() {
     await page.click("button[type=submit]");
     await expectText(page, /can no longer change/);
   });
-  await step("disposals list, dashboard card and Phase 4 API", async () => {
+  await step("disposals list, dashboard task list and Phase 4 API", async () => {
     await page.goto(`${BASE}/disposals?status=all`);
     await expectText(page, "Smoke Community Charity");
     await page.goto(`${BASE}/`);
-    await expectText(page, "Replacement & disposal");
+    await expectText(page, "Needs attention");
+    await expectText(page, "Jobs awaiting verification");
+    if (/AED/.test(await page.locator("main").innerText())) throw new Error("a cost is shown on the dashboard");
     await shot(page, "24-dashboard-phase4");
     const f = await page.request.get(`${BASE}/api/v1/assets/${genId}/financials`);
     const fj = ((await f.json()) as { data: { capital: { total: number } } }).data;

@@ -11,7 +11,7 @@ export default async function NewAsset() {
   const ready = data.categories.some((c) => c.level === "category" && c.active) && data.locations.some((l) => l.selectable);
   return (
     <>
-      <PageHeader title="Add asset" crumbs={[{ href: "/assets", label: "Asset Register" }, { label: "Add asset" }]} />
+      <PageHeader title="Add asset" crumbs={[{ href: "/assets", label: "Asset register" }, { label: "Add asset" }]} />
       {ready ? (
         <AssetForm mode="create" initial={{ maintenanceClass: "maintainable", currency: "AED" }} {...data} cancelHref="/assets" />
       ) : (

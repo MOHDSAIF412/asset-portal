@@ -270,7 +270,7 @@ export function AssetForm({
         </div>
       </Card>
 
-      <div className="sticky bottom-0 -mx-4 flex justify-end gap-2 border-t border-line bg-white/95 px-4 py-3 backdrop-blur md:-mx-6 md:px-6">
+      <div className="sticky bottom-0 z-10 -mx-4 flex justify-end gap-2 border-t border-line bg-white px-4 py-3 md:-mx-8 md:px-8">
         <Link href={cancelHref} className={btnClass("secondary")}>Cancel</Link>
         <Submit>{mode === "create" ? "Create asset" : "Save changes"}</Submit>
       </div>

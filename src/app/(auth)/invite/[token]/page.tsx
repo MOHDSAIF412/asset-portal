@@ -11,7 +11,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const valid = Boolean(await peekUserToken(db, token, "invite"));
   return (
     <>
-      <h1 className="mb-1 text-lg font-semibold">Activate your account</h1>
+      <h1 className="mb-2 text-[32px] font-semibold leading-tight tracking-[-0.02em]">Activate your account</h1>
       {valid ? (
         <>
           <p className="mb-5 text-sm text-muted">Set a password to finish setting up your account.</p>

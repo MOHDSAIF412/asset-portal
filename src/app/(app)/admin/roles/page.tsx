@@ -12,7 +12,7 @@ export default async function RolesPage() {
   roles.sort((a, b) => (order.indexOf(a.code) + 1 || 99) - (order.indexOf(b.code) + 1 || 99));
   return (
     <>
-      <PageHeader title="Roles & Permissions" subtitle="Permissions by module and action: view, create, edit, approve, delete, export, manage." />
+      <PageHeader title="Roles and permissions" />
       <RoleEditor roles={roles} held={[...actor.permissions]} canManage={actor.permissions.has("users:manage")} />
     </>
   );

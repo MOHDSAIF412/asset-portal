@@ -25,7 +25,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const now = new Date();
   return (
     <>
-      <PageHeader title="API & Integrations" subtitle="Keys for other systems (CAFM, Power BI, scripts) to read the portal, and webhooks that tell them when something changes." />
+      <PageHeader title="API and integrations" subtitle="Keys that let other systems read the portal, and webhooks that tell them when something changes." />
       <div className="space-y-4">
         <Card title="API keys">
           <div className="mb-4 space-y-2 text-sm text-muted">

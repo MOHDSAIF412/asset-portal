@@ -34,7 +34,7 @@ export default async function NotificationsPage() {
                 <form action={markReadAction}>
                   <input type="hidden" name="id" value={n.id} />
                   <input type="hidden" name="link" value={n.link ?? ""} />
-                  <button className={cx("flex w-full gap-3 px-4 py-3 text-left hover:bg-slate-50", !n.readAt && "bg-brand-50/50")}>
+                  <button className={cx("flex w-full gap-3 px-5 py-3.5 text-left hover:bg-slate-50", !n.readAt && "bg-brand-50/50")}>
                     <span className={cx("mt-1.5 h-2 w-2 shrink-0 rounded-full", n.readAt ? "bg-transparent" : "bg-brand-600")} aria-hidden />
                     <span className="min-w-0">
                       <span className={cx("block text-sm", !n.readAt && "font-medium")}>{n.title}</span>

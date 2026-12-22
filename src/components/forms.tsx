@@ -77,9 +77,9 @@ export function ConfirmAction({ action, label, title, body, confirmLabel, varian
       <Button type="button" variant={variant} onClick={() => setOpen(true)}>
         {label}
       </Button>
-      <dialog ref={ref} onClose={() => setOpen(false)} className="m-auto w-[min(92vw,28rem)] rounded-lg border border-line p-0 shadow-xl">
-        <form action={formAction} className="space-y-3 p-5">
-          <h3 className="text-base font-semibold">{title}</h3>
+      <dialog ref={ref} onClose={() => setOpen(false)} className="m-auto max-h-[92dvh] w-[min(92vw,28rem)] overflow-y-auto rounded-lg p-0 text-ink shadow-pop">
+        <form action={formAction} className="space-y-4 p-6">
+          <h3 className="text-lg font-semibold">{title}</h3>
           <div className="text-sm text-muted">{body}</div>
           {hidden && Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
           {reason && (

@@ -1,122 +1,120 @@
 import Link from "next/link";
+import { ArrowLeftRight, Bell, CalendarClock, ChartColumn, ClipboardCheck, ClipboardList, FileUp, HardHat, HeartPulse, LayoutDashboard, PackageX, Search, Settings, ShieldCheck, Stamp, Boxes } from "lucide-react";
 import { requireActor } from "@/server/request";
 import { logoutAction } from "@/app/actions/auth";
-import { NavLink } from "@/components/nav-link";
+import { MobileNav, NavLink } from "@/components/nav-link";
+import { Mark } from "@/components/brand";
+import { settingsItems } from "@/lib/navigation";
 import type { Permission } from "@/lib/permissions";
 import type { Actor } from "@/server/actor";
 import { db } from "@/server/db";
 import { unreadCount } from "@/server/services/notifications";
 import { canSeeApprovals } from "@/server/services/approvals";
 
-const NAV: { section: string; items: { href: string; label: string; perm: Permission; show?: (a: Actor) => boolean }[] }[] = [
-  { section: "Operations", items: [
-    { href: "/", label: "Dashboard", perm: "dashboard:view" },
-    { href: "/assets", label: "Asset Register", perm: "assets:view" },
-    { href: "/assets/import", label: "Import & Export", perm: "import_export:view" },
-    { href: "/reports", label: "Reports", perm: "reports:view" },
-  ],
+type Item = { href: string; label: string; icon: typeof Bell; perm: Permission; show?: (a: Actor) => boolean };
+const NAV: { section?: string; items: Item[] }[] = [
+  {
+    items: [
+      { href: "/", label: "Dashboard", icon: LayoutDashboard, perm: "dashboard:view" },
+      { href: "/assets", label: "Asset register", icon: Boxes, perm: "assets:view" },
+      // Reached from the register's own buttons; listed only for someone who can't open the register.
+      { href: "/assets/import", label: "Import and export", icon: FileUp, perm: "import_export:view", show: (a) => a.permissions.has("import_export:view") && !a.permissions.has("assets:view") },
+      { href: "/reports", label: "Reports", icon: ChartColumn, perm: "reports:view" },
+    ],
   },
   {
     section: "Maintenance",
     items: [
-      { href: "/work-orders", label: "Work Orders", perm: "maintenance:view" },
-      { href: "/ppm", label: "PPM Schedules", perm: "ppm:view" },
-      { href: "/approvals", label: "Approvals", perm: "maintenance:view", show: canSeeApprovals },
-      { href: "/contractors", label: "Contractors", perm: "contractors:view" },
+      { href: "/work-orders", label: "Work orders", icon: ClipboardList, perm: "maintenance:view" },
+      { href: "/ppm", label: "PPM schedules", icon: CalendarClock, perm: "ppm:view" },
+      { href: "/inspections", label: "Inspections", icon: ClipboardCheck, perm: "inspections:view" },
+      { href: "/approvals", label: "Approvals", icon: Stamp, perm: "maintenance:view", show: canSeeApprovals },
+      { href: "/contractors", label: "Contractors", icon: HardHat, perm: "contractors:view" },
     ],
   },
   {
     section: "Lifecycle",
     items: [
-    { href: "/lifecycle", label: "Lifecycle Dashboard", perm: "lifecycle:view" },
-    { href: "/replacement", label: "Replacement Planning", perm: "replacement:view" },
-    { href: "/disposals", label: "Disposals", perm: "disposal:view" },
-    { href: "/inspections", label: "Inspections Due", perm: "inspections:view" },
-    { href: "/warranties", label: "Warranties", perm: "warranty:view" },
-  ] },
-  { section: "Setup", items: [
-    { href: "/locations", label: "Locations", perm: "locations:view" },
-    { href: "/categories", label: "Categories & Types", perm: "categories:view" },
-  ] },
-  { section: "Administration", items: [
-    { href: "/admin/users", label: "Users", perm: "users:view" },
-    { href: "/admin/roles", label: "Roles & Permissions", perm: "users:view" },
-    { href: "/admin/audit", label: "Audit Log", perm: "audit:view" },
-    { href: "/admin/integrations", label: "API & Integrations", perm: "integrations:view" },
-    { href: "/admin/lifecycle", label: "Lifecycle Settings", perm: "settings:manage" },
-    { href: "/admin/maintenance", label: "Maintenance Settings", perm: "settings:manage" },
-    { href: "/admin/financials", label: "Financial Settings", perm: "settings:manage" },
-  ] },
+      { href: "/lifecycle", label: "Lifecycle", icon: HeartPulse, perm: "lifecycle:view" },
+      { href: "/replacement", label: "Replacement", icon: ArrowLeftRight, perm: "replacement:view" },
+      { href: "/warranties", label: "Warranties", icon: ShieldCheck, perm: "warranty:view" },
+      { href: "/disposals", label: "Disposals", icon: PackageX, perm: "disposal:view" },
+    ],
+  },
 ];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await requireActor(undefined, { allowPasswordChange: true });
   const nav = NAV.map((s) => ({ ...s, items: s.items.filter((i) => (i.show ? i.show(actor) : actor.permissions.has(i.perm))) })).filter((s) => s.items.length);
   const unread = await unreadCount(db, actor);
+  const settings = settingsItems(actor.permissions);
+  const initials = actor.fullName.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   const sidebar = (
-    <nav className="space-y-5 p-3" aria-label="Main">
-      {nav.map((s) => (
-        <div key={s.section}>
-          <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{s.section}</p>
-          <div className="space-y-0.5">
-            {s.items.map((i) => (
-              <NavLink key={i.href} href={i.href}>{i.label}</NavLink>
-            ))}
+    <div className="flex min-h-full flex-col">
+      <Link href="/" className="flex h-16 shrink-0 items-center gap-3 px-6 text-white">
+        <Mark />
+        <span className="text-[17px] font-semibold tracking-[-0.01em]">Asset Portal</span>
+      </Link>
+      <nav className="flex flex-1 flex-col gap-6 px-3 pb-4 pt-2" aria-label="Main">
+        {nav.map((s) => (
+          <div key={s.section ?? "main"}>
+            {s.section && <p className="px-3 pb-1.5 text-xs font-medium text-white/55">{s.section}</p>}
+            <div className="space-y-0.5">
+              {s.items.map((i) => (
+                <NavLink key={i.href} href={i.href} icon={<i.icon size={18} strokeWidth={1.75} />}>{i.label}</NavLink>
+              ))}
+            </div>
           </div>
-        </div>
-      ))}
-    </nav>
+        ))}
+        {settings.length > 0 && (
+          <div className="mt-auto border-t border-white/10 pt-3">
+            <NavLink href={settings[0].href} match={["/admin", "/locations", "/categories"]} icon={<Settings size={18} strokeWidth={1.75} />}>Settings</NavLink>
+          </div>
+        )}
+      </nav>
+    </div>
   );
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr] print:block">
-      <aside className="hidden border-r border-line bg-white md:block print:hidden">
-        <div className="sticky top-0">
-          <Link href="/" className="flex h-14 items-center gap-2 border-b border-line px-5">
-            <span className="grid h-7 w-7 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">AP</span>
-            <span className="font-semibold">Asset Portal</span>
-          </Link>
-          {sidebar}
-        </div>
+    <div className="min-h-dvh md:grid md:grid-cols-[236px_minmax(0,1fr)] print:block">
+      <aside className="hidden bg-brand-950 md:block print:hidden">
+        <div className="sticky top-0 h-dvh overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgb(255_255_255/0.2)_transparent]">{sidebar}</div>
       </aside>
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 flex h-14 print:hidden items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur">
-          <details className="relative md:hidden">
-            <summary className="cursor-pointer list-none rounded-md border border-line px-2.5 py-1.5 text-sm">Menu</summary>
-            <div className="absolute left-0 top-11 w-64 rounded-lg border border-line bg-white shadow-lg">{sidebar}</div>
-          </details>
+        <header className="sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-line bg-white px-4 sm:gap-3 md:px-8 print:hidden">
+          <MobileNav>{sidebar}</MobileNav>
           {actor.permissions.has("assets:view") && (
-            <form action="/assets" className="flex-1" role="search">
+            <form action="/assets" className="relative min-w-0 max-w-lg flex-1" role="search">
               <label htmlFor="q" className="sr-only">Search assets</label>
-              <input id="q" name="q" placeholder="Search asset code, name, serial, tag…" className="w-full max-w-md rounded-md border border-line bg-canvas px-3 py-1.5 text-sm focus:border-brand-500 focus:bg-white focus:outline-none" />
+              <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden />
+              <input id="q" name="q" placeholder="Find an asset by code, name, serial or tag" className="h-10 w-full text-ellipsis rounded-md border border-transparent bg-slate-100 pl-10 pr-3 text-base placeholder:text-slate-500 hover:bg-slate-200/70 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-3 focus:ring-brand-100 sm:text-sm" />
             </form>
           )}
-          <Link href="/notifications" className="relative ml-auto rounded-md p-1.5 text-slate-600 hover:bg-slate-100" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}>
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-              <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" strokeLinecap="round" />
-            </svg>
-            {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">{unread > 99 ? "99+" : unread}</span>}
+          <Link href="/notifications" className="relative ml-auto grid h-10 w-10 shrink-0 place-items-center rounded-md text-slate-600 hover:bg-slate-100" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}>
+            <Bell size={20} strokeWidth={1.75} aria-hidden />
+            {unread > 0 && <span className="absolute right-0.5 top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-red-600 px-1 text-[11px] font-semibold text-white ring-2 ring-white">{unread > 99 ? "99+" : unread}</span>}
           </Link>
-          <details className="relative">
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1 hover:bg-slate-100">
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-200 text-xs font-semibold">{actor.fullName.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()}</span>
-              <span className="hidden text-sm sm:block">{actor.fullName}</span>
+          <details className="relative shrink-0">
+            <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2.5 rounded-md px-1.5 hover:bg-slate-100">
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700">{initials}</span>
+              <span className="hidden text-sm font-medium lg:block">{actor.fullName}</span>
             </summary>
-            <div className="absolute right-0 top-11 w-64 rounded-lg border border-line bg-white p-3 text-sm shadow-lg">
-              <p className="font-medium">{actor.fullName}</p>
-              <p className="text-xs text-muted">{actor.userCode} · {actor.roleNames.join(", ") || "No role"}</p>
-              <p className="mt-1 text-xs text-muted">{actor.allLocations ? "Access: all locations" : `Access: ${actor.scopePaths.length} assigned location(s)`}</p>
-              <div className="mt-3 border-t border-line pt-2">
-                <Link href="/account/password" className="block rounded px-2 py-1.5 hover:bg-slate-100">Change password</Link>
-                <Link href="/account/security" className="block rounded px-2 py-1.5 hover:bg-slate-100">Security and notifications</Link>
+            <div className="absolute right-0 top-12 w-72 rounded-lg border border-line bg-white p-2 text-sm shadow-pop">
+              <div className="px-3 pb-3 pt-2">
+                <p className="font-semibold">{actor.fullName}</p>
+                <p className="mt-0.5 text-[13px] text-muted">{actor.userCode} · {actor.roleNames.join(", ") || "No role"}</p>
+                <p className="text-[13px] text-muted">{actor.allLocations ? "All locations" : `${actor.scopePaths.length} assigned location${actor.scopePaths.length === 1 ? "" : "s"}`}</p>
+              </div>
+              <div className="border-t border-line pt-2">
+                <Link href="/account/password" className="block rounded-md px-3 py-2 hover:bg-slate-100">Change password</Link>
+                <Link href="/account/security" className="block rounded-md px-3 py-2 hover:bg-slate-100">Security and notifications</Link>
                 <form action={logoutAction}>
-                  <button className="w-full rounded px-2 py-1.5 text-left hover:bg-slate-100">Sign out</button>
+                  <button className="w-full rounded-md px-3 py-2 text-left hover:bg-slate-100">Sign out</button>
                 </form>
               </div>
             </div>
           </details>
         </header>
-        <main className="mx-auto max-w-[1400px] p-4 md:p-6">{children}</main>
+        <main className="mx-auto max-w-[1440px] px-4 pb-16 pt-6 md:px-8 md:pt-8">{children}</main>
       </div>
     </div>
   );
