@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 if [ "${SKIP_SYSTEM:-}" != "yes" ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -q
-  apt-get install -yq ca-certificates curl ufw unattended-upgrades openssl
+  apt-get install -yq ca-certificates curl unattended-upgrades openssl
   if ! docker compose version > /dev/null 2>&1; then
     install -m 0755 -d /etc/apt/keyrings
     curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
@@ -23,12 +23,24 @@ if [ "${SKIP_SYSTEM:-}" != "yes" ]; then
     apt-get update -q
     apt-get install -yq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   fi
-  # Allow whatever port SSH uses now BEFORE switching the firewall on, or the server locks you out.
-  for port in $(sshd -T 2>/dev/null | awk '$1=="port"{print $2}'); do ufw allow "$port/tcp"; done
-  ufw allow 22/tcp
-  ufw allow 80/tcp
-  ufw allow 443
-  ufw --force enable
+  if grep -qi oraclecloud /sys/class/dmi/id/chassis_asset_tag 2>/dev/null; then
+    # Oracle's Ubuntu images come with their own iptables rules, and Oracle warns that ufw can stop the
+    # server from starting again. Add the two web ports to those rules, above the final REJECT.
+    for port in 443 80; do
+      iptables -C INPUT -p tcp --dport "$port" -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport "$port" -j ACCEPT
+      if [ -f /etc/iptables/rules.v4 ] && ! grep -q -- "-A INPUT -p tcp --dport $port -j ACCEPT" /etc/iptables/rules.v4; then
+        sed -i "0,/^-A INPUT .*-j REJECT/s//-A INPUT -p tcp --dport $port -j ACCEPT\n&/" /etc/iptables/rules.v4
+      fi
+    done
+  else
+    apt-get install -yq ufw
+    # Allow whatever port SSH uses now BEFORE switching the firewall on, or the server locks you out.
+    for port in $(sshd -T 2>/dev/null | awk '$1=="port"{print $2}'); do ufw allow "$port/tcp"; done
+    ufw allow 22/tcp
+    ufw allow 80/tcp
+    ufw allow 443
+    ufw --force enable
+  fi
   printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
   # Building the portal needs more memory than running it.
   if [ "$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)" -lt 7000 ] && ! swapon --show | grep -q .; then
