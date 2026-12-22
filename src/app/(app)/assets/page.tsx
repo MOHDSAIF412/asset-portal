@@ -1,18 +1,19 @@
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { db } from "@/server/db";
 import { requireActor } from "@/server/request";
 import { listAssets, parseListQuery } from "@/server/services/assets";
 import { listNodes } from "@/server/services/locations";
 import { listCategories } from "@/server/services/categories";
-import { Card, EmptyState, LinkButton, PageHeader, Pagination, Table, td, th, inputClass, btnClass } from "@/components/ui";
-import { ClassBadge, ConditionBadge, CriticalityBadge, OpStatus } from "@/components/status";
-import { CONDITION, CRITICALITY, LIFECYCLE_STAGE, MAINTENANCE_CLASS, OPERATIONAL_STATUS } from "@/lib/domain";
+import { Badge, Card, EmptyState, LinkButton, PageHeader, Pagination, Table, td, th, inputClass, btnClass } from "@/components/ui";
+import { ConditionBadge, CriticalityBadge, OpStatus } from "@/components/status";
+import { codeAndName, CONDITION, CRITICALITY, LIFECYCLE_STAGE, MAINTENANCE_CLASS, OPERATIONAL_STATUS } from "@/lib/domain";
 import { formatAge } from "@/lib/dates";
 import { RECOMMENDATION_LABEL, STAGE_LABEL, type Stage } from "@/lib/engine";
 import { HealthPill, RecBadge } from "@/components/health";
 import { refreshStale } from "@/server/services/lifecycle";
 
-export const metadata = { title: "Asset Register" };
+export const metadata = { title: "Asset register" };
 
 type SP = Record<string, string | string[] | undefined>;
 
@@ -25,6 +26,18 @@ const shortLoc = (l: string) => {
   const rest = parts.length > 3 ? parts.slice(2) : parts;
   return rest.length > 3 ? `${rest[0]} › … › ${rest.slice(-2).join(" › ")}` : rest.join(" › ");
 };
+
+/** Property on top, the exact place under it. */
+function LocationCell({ label }: { label: string }) {
+  const parts = label.split(" › ");
+  const rest = parts.length > 2 ? parts.slice(2) : parts;
+  return (
+    <>
+      <div className="truncate">{rest[0]}</div>
+      {rest.length > 1 && <div className="truncate text-muted">{rest.slice(-2).filter((x) => x !== rest[0]).join(" › ")}</div>}
+    </>
+  );
+}
 
 export default async function AssetsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const actor = await requireActor("assets:view");
@@ -61,10 +74,11 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
     </select>
   );
   const anyFilter = Boolean(q.criticalEquipment || q.warranty || q.missing || q.q || q.locationId || q.categoryId || q.maintenanceClass || q.operationalStatus || q.condition || q.criticality || q.lifecycleStage || q.recommendation || q.stage || q.replacementYear || q.archived !== "exclude");
+  const more = [q.criticality, q.maintenanceClass, q.lifecycleStage, q.recommendation, q.archived !== "exclude" && q.archived].filter(Boolean).length;
   return (
     <>
       <PageHeader
-        title="Asset Register"
+        title="Asset register"
         subtitle={`${res.total.toLocaleString()} asset${res.total === 1 ? "" : "s"}${anyFilter ? " match the filters" : ""}${q.criticalEquipment ? " · critical equipment" : ""}${q.warranty ? ` · warranty ${q.warranty}` : ""}${q.missing ? ` · missing ${q.missing}` : ""}${q.stage ? ` · ${STAGE_LABEL[q.stage as Stage] ?? q.stage}` : ""}${q.replacementYear ? ` · replace by ${q.replacementYear}` : ""}`}
         actions={
           <>
@@ -74,25 +88,30 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                 <a className={btnClass("secondary")} href={`/api/export/assets?format=csv${exportQs ? `&${exportQs}` : ""}`}>Export CSV</a>
               </>
             )}
-            {actor.permissions.has("import_export:create") && <LinkButton href="/assets/import">Import</LinkButton>}
+            {actor.permissions.has("import_export:view") && <LinkButton href="/assets/import">Import</LinkButton>}
             {actor.permissions.has("assets:create") && <LinkButton variant="primary" href="/assets/new">Add asset</LinkButton>}
           </>
         }
       />
       <Card pad={false}>
-        <form className="grid gap-2 border-b border-line p-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8" action="/assets">
+        <form className="group/f border-b border-line p-4" action="/assets">
           {q.criticalEquipment && <input type="hidden" name="criticalEquipment" value={q.criticalEquipment} />}
           {q.warranty && <input type="hidden" name="warranty" value={q.warranty} />}
           {q.missing && <input type="hidden" name="missing" value={q.missing} />}
           {q.stage && <input type="hidden" name="stage" value={q.stage} />}
           {q.replacementYear && <input type="hidden" name="replacementYear" value={q.replacementYear} />}
-          <input name="q" defaultValue={q.q} placeholder="Code, name, serial, tag…" aria-label="Search" className={`${inputClass} lg:col-span-2`} />
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))_auto]">
+          <input name="q" defaultValue={q.q} placeholder="Code, name, serial or tag" aria-label="Search" className={inputClass} />
+          <label className={`${btnClass("secondary")} cursor-pointer has-[:checked]:bg-slate-100 has-[:focus-visible]:outline-2 sm:hidden`}>
+            <input type="checkbox" className="sr-only" id="showFilters" /> Filters
+          </label>
+          <div className="contents max-sm:hidden max-sm:group-has-[#showFilters:checked]/f:contents">
           <select name="locationId" defaultValue={q.locationId ?? ""} aria-label="Location" className={inputClass}>
             <option value="">Location: all</option>
             {nodes.map((n) => (
               <option key={n.id} value={n.id} disabled={!n.inScope}>
                 {"\u00A0\u00A0".repeat(n.path.split("/").filter(Boolean).length - 1)}
-                {n.code} – {n.name}
+                {codeAndName(n.code, n.name)}
               </option>
             ))}
           </select>
@@ -105,17 +124,26 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
               </option>
             ))}
           </select>
-          {sel("maintenanceClass", "Class", MAINTENANCE_CLASS, q.maintenanceClass)}
           {sel("operationalStatus", "Status", OPERATIONAL_STATUS, q.operationalStatus)}
           {sel("condition", "Condition", CONDITION, q.condition)}
-          {sel("criticality", "Criticality", CRITICALITY, q.criticality)}
-          {sel("lifecycleStage", "Stage", LIFECYCLE_STAGE, q.lifecycleStage)}
-          {actor.permissions.has("lifecycle:view") && sel("recommendation", "Recommendation", RECOMMENDATION_LABEL, q.recommendation)}
-          {actor.permissions.has("assets:delete") && sel("archived", "Archived", { include: "Include archived", only: "Archived only" }, q.archived === "exclude" ? "" : q.archived)}
-          <div className="flex gap-2">
+          </div>
+          <div className="col-span-full flex gap-2 sm:col-span-1">
             <button className={btnClass("primary")}>Apply</button>
             {anyFilter && <Link className={btnClass("ghost")} href="/assets">Clear</Link>}
           </div>
+          </div>
+          <details className="group mt-3 max-sm:hidden max-sm:group-has-[#showFilters:checked]/f:block" open={Boolean(more)}>
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[13px] font-medium text-brand-600 hover:text-brand-700">
+              <ChevronRight size={15} className="transition-transform group-open:rotate-90" aria-hidden /> More filters{more ? ` (${more})` : ""}
+            </summary>
+            <div className="mt-2.5 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+              {sel("criticality", "Criticality", CRITICALITY, q.criticality)}
+              {sel("maintenanceClass", "Class", MAINTENANCE_CLASS, q.maintenanceClass)}
+              {sel("lifecycleStage", "Stage", LIFECYCLE_STAGE, q.lifecycleStage)}
+              {showHealth && sel("recommendation", "Recommendation", RECOMMENDATION_LABEL, q.recommendation)}
+              {actor.permissions.has("assets:delete") && sel("archived", "Archived", { include: "Include archived", only: "Archived only" }, q.archived === "exclude" ? "" : q.archived)}
+            </div>
+          </details>
         </form>
         {res.rows.length === 0 ? (
           <EmptyState title={anyFilter ? "No assets match these filters" : "No assets yet"} action={!anyFilter && actor.permissions.has("assets:create") ? <LinkButton variant="primary" href="/assets/new">Add the first asset</LinkButton> : undefined}>
@@ -123,35 +151,34 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           </EmptyState>
         ) : (
           <>
-            <ul className="divide-y divide-line md:hidden">
+            <ul className="divide-y divide-line xl:hidden">
               {res.rows.map((a) => (
                 <li key={a.id}>
-                  <Link href={`/assets/${a.id}`} className="block space-y-1.5 px-3 py-3 active:bg-slate-50">
-                    <div className="flex items-start justify-between gap-2">
+                  <Link href={`/assets/${a.id}`} className="block px-5 py-3.5 hover:bg-slate-50 md:flex md:items-center md:justify-between md:gap-6">
+                    <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-start justify-between gap-2 md:justify-start md:gap-3">
                       <span className="font-medium">{a.name}</span>
-                      <span className="font-mono text-xs text-brand-600">{a.assetCode}</span>
+                      <span className="shrink-0 font-mono text-[13px] text-brand-600">{a.assetCode}</span>
                     </div>
-                    <div className="text-xs text-muted">{shortLoc(a.locationLabel)}</div>
-                    <div className="flex flex-wrap gap-1">
+                    <div className="text-[13px] text-muted">{shortLoc(a.locationLabel)}</div>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 md:mt-0 md:max-w-72 md:shrink-0 md:justify-end">
                       <OpStatus v={a.operationalStatus} />
                       <ConditionBadge v={a.condition} />
                       <CriticalityBadge v={a.criticality} />
-                      <ClassBadge v={a.maintenanceClass} />
                       {showHealth && a.recommendation && <RecBadge r={a.recommendation} />}
                     </div>
                   </Link>
                 </li>
               ))}
             </ul>
-            <div className="hidden md:block">
+            <div className="hidden xl:block">
             <Table>
               <thead>
                 <tr>
-                  <th className={th}>{sortLink("assetCode", "Code")}</th>
-                  <th className={th}>{sortLink("name", "Asset")}</th>
+                  <th className={th}><span className="flex gap-4">{sortLink("name", "Asset")}{sortLink("assetCode", "Code")}</span></th>
                   <th className={th}>{sortLink("category", "Category")}</th>
                   <th className={th}>Location</th>
-                  <th className={th}>Class</th>
                   <th className={th}>{sortLink("operationalStatus", "Status")}</th>
                   <th className={th}>{sortLink("condition", "Condition")}</th>
                   <th className={th}>{sortLink("criticality", "Criticality")}</th>
@@ -161,33 +188,27 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
               </thead>
               <tbody>
                 {res.rows.map((a) => (
-                  <tr key={a.id} className="hover:bg-slate-50">
-                    <td className={`${td} whitespace-nowrap font-mono text-xs`}>
-                      <Link href={`/assets/${a.id}`} className="text-brand-600 hover:underline">{a.assetCode}</Link>
-                      {a.archivedAt && <span className="ml-1 text-[10px] uppercase text-red-600">archived</span>}
+                  <tr key={a.id}>
+                    <td className={`${td} min-w-60`}>
+                      <Link href={`/assets/${a.id}`} className="font-semibold hover:text-brand-600">{a.name}</Link>
+                      {a.archivedAt && <span className="ml-2"><Badge tone="red">Archived</Badge></span>}
+                      <div className="max-w-72 truncate text-[13px] text-muted"><Link href={`/assets/${a.id}`} tabIndex={-1} className="mr-2 whitespace-nowrap font-mono text-brand-600 hover:underline">{a.assetCode}</Link>{[a.maintenanceClass === "non_maintainable" && MAINTENANCE_CLASS.non_maintainable, a.manufacturer, a.modelNumber].filter(Boolean).join(", ")}</div>
                     </td>
-                    <td className={td}>
-                      <Link href={`/assets/${a.id}`} className="font-medium hover:text-brand-600">{a.name}</Link>
-                      <div className="text-xs text-muted">{[a.manufacturer, a.modelNumber, a.serialNumber && `S/N ${a.serialNumber}`].filter(Boolean).join(" · ")}</div>
-                    </td>
-                    <td className={td}>
+                    <td className={`${td} max-w-40`}>
                       {a.categoryName}
-                      {(a.subcategoryName || a.typeName) && <div className="text-xs text-muted">{[a.subcategoryName, a.typeName].filter(Boolean).join(" › ")}</div>}
+                      {(a.subcategoryName || a.typeName) && <div className="truncate text-[13px] text-muted">{[a.subcategoryName, a.typeName].filter(Boolean).join(" › ")}</div>}
                     </td>
-                    <td className={`${td} max-w-56 text-xs text-muted`} title={a.locationLabel}>{shortLoc(a.locationLabel)}</td>
-                    <td className={td}><ClassBadge v={a.maintenanceClass} /></td>
+                    <td className={`${td} max-w-48 text-[13px]`} title={a.locationLabel}><LocationCell label={a.locationLabel} /></td>
                     <td className={td}><OpStatus v={a.operationalStatus} /></td>
                     <td className={td}><ConditionBadge v={a.condition} /></td>
                     <td className={td}><CriticalityBadge v={a.criticality} /></td>
                     {showHealth && (
-                      <td className={td}>
-                        <div className="flex items-center gap-1.5">
-                          <HealthPill h={a.health} />
-                          <RecBadge r={a.recommendation} />
-                        </div>
+                      <td className={`${td} space-y-1`}>
+                        <HealthPill h={a.health} />
+                        {a.recommendation && <div><RecBadge r={a.recommendation} /></div>}
                       </td>
                     )}
-                    <td className={`${td} whitespace-nowrap text-right tabular-nums text-xs`}>{formatAge(a.ageYears)}</td>
+                    <td className={`${td} whitespace-nowrap text-right`}>{formatAge(a.ageYears)}</td>
                   </tr>
                 ))}
               </tbody>

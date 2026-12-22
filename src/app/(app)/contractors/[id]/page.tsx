@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { codeAndName } from "@/lib/domain";
 import { notFound } from "next/navigation";
 import { db } from "@/server/db";
 import { requireActor } from "@/server/request";
@@ -25,7 +26,7 @@ export default async function ContractorPage({ params }: { params: Promise<{ id:
     canEdit ? listNodes(db, actor) : Promise.resolve([]),
     actor.permissions.has("maintenance:view") ? listWorkOrders(db, actor, { contractorId: id, status: "all", pageSize: 20 }) : Promise.resolve(null),
   ]);
-  const sites = nodes.filter((n) => n.inScope).map((n) => ({ id: n.id, label: `${n.code} – ${n.name} (${n.levelName})`, depth: n.path.split("/").filter(Boolean).length - 1 }));
+  const sites = nodes.filter((n) => n.inScope).map((n) => ({ id: n.id, label: `${codeAndName(n.code, n.name)} (${n.levelName})`, depth: n.path.split("/").filter(Boolean).length - 1 }));
   return (
     <>
       <PageHeader

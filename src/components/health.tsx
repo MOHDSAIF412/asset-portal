@@ -3,22 +3,36 @@ import { RECOMMENDATION_LABEL, STAGE_LABEL, type Recommendation, type Stage } fr
 
 export const REC_TONE: Record<string, Tone> = { replace: "red", plan: "orange", overhaul: "violet", monitor: "amber", maintain: "green", retired: "gray" };
 
-export function healthColor(h: number | null | undefined) {
-  if (h == null) return "bg-slate-300 text-slate-700";
-  if (h >= 75) return "bg-emerald-600 text-white";
-  if (h >= 55) return "bg-lime-600 text-white";
-  if (h >= 40) return "bg-amber-500 text-white";
-  if (h >= 25) return "bg-orange-600 text-white";
-  return "bg-red-700 text-white";
+export function healthHex(h: number | null | undefined) {
+  if (h == null) return "#C3CECB";
+  if (h >= 55) return "#008F7A";
+  if (h >= 40) return "#D9AE1E";
+  if (h >= 25) return "#EA8A2F";
+  return "#C4321F";
 }
 
-export function HealthPill({ h, size = "sm" }: { h: number | null | undefined; size?: "sm" | "lg" }) {
+/** Ring gauge for a single headline score. */
+export function HealthRing({ h, size = 88, onDark = false, caption }: { h: number | null | undefined; size?: number; onDark?: boolean; caption?: string }) {
+  const R = 42;
+  const C = 2 * Math.PI * R;
   return (
-    <span
-      title={h == null ? "Not enough data to score" : "Health score (0–100)"}
-      className={cx("inline-flex items-center justify-center rounded-full font-semibold tabular-nums", healthColor(h), size === "lg" ? "h-14 w-14 text-xl" : "h-7 min-w-7 px-1.5 text-xs")}
-    >
-      {h ?? "–"}
+    <svg viewBox="0 0 100 100" width={size} height={size} className="shrink-0" role="img" aria-label={h == null ? "Health not scored" : `Health score ${h} out of 100`}>
+      <circle cx="50" cy="50" r={R} fill="none" strokeWidth="9" stroke={onDark ? "rgb(255 255 255 / 0.14)" : "#EDF1F0"} />
+      {h != null && <circle cx="50" cy="50" r={R} fill="none" strokeWidth="9" strokeLinecap="round" stroke={onDark && h >= 55 ? "#4FD1BD" : healthHex(h)} strokeDasharray={`${(h / 100) * C} ${C}`} transform="rotate(-90 50 50)" />}
+      <text x="50" y={caption ? 54 : 60} textAnchor="middle" fill={onDark ? "#fff" : "#14211F"} style={{ fontSize: 28, fontWeight: 650 }}>{h ?? "–"}</text>
+      {caption && <text x="50" y="69" textAnchor="middle" fill={onDark ? "rgb(255 255 255 / 0.72)" : "#586763"} style={{ fontSize: 11 }}>{caption}</text>}
+    </svg>
+  );
+}
+
+/** Score with a small meter, for table rows. */
+export function HealthPill({ h }: { h: number | null | undefined }) {
+  return (
+    <span title={h == null ? "Not enough data to score" : "Health score (0–100)"} className="inline-flex items-center gap-2 font-semibold">
+      <span className={cx("w-6 text-right", h == null && "text-slate-400")}>{h ?? "–"}</span>
+      <span className="h-1.5 w-9 overflow-hidden rounded-full bg-slate-200" aria-hidden>
+        <span className="block h-full rounded-full" style={{ width: `${h ?? 0}%`, background: healthHex(h) }} />
+      </span>
     </span>
   );
 }

@@ -11,7 +11,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const valid = Boolean(await peekUserToken(db, token, "reset"));
   return (
     <>
-      <h1 className="mb-1 text-lg font-semibold">Choose a new password</h1>
+      <h1 className="mb-2 text-[32px] font-semibold leading-tight tracking-[-0.02em]">Choose a new password</h1>
       {valid ? (
         <>
           <p className="mb-5 text-sm text-muted">Your administrator issued a password reset.</p>

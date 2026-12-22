@@ -224,3 +224,5 @@ export type DisposalStatus = keyof typeof DISPOSAL_STATUS;
 
 export const keys = <T extends Record<string, string>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
 export const label = (o: Record<string, string>, v: string | null | undefined) => (v ? (o[v] ?? v) : "—");
+/** "B1 – Basement 1", or just "B1" where the name only repeats the code. */
+export const codeAndName = (code: string, name: string) => (code === name ? name : `${code} – ${name}`);

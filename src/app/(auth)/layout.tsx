@@ -1,12 +1,18 @@
+import { Mark } from "@/components/brand";
+import { TowerSection } from "@/components/tower-section";
+
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <main className="flex min-h-dvh items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center gap-2">
-          <span className="grid h-8 w-8 place-items-center rounded-md bg-brand-600 text-sm font-bold text-white">AP</span>
-          <span className="font-semibold">Asset Portal</span>
+    <main className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      <div className="flex flex-col bg-white px-6 py-8 sm:px-12">
+        <div className="flex items-center gap-3">
+          <Mark size={32} />
+          <span className="text-lg font-semibold tracking-[-0.01em]">Asset Portal</span>
         </div>
-        <div className="rounded-lg border border-line bg-white p-6 shadow-sm">{children}</div>
+        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">{children}</div>
+      </div>
+      <div className="relative hidden overflow-hidden bg-brand-950 lg:block" aria-hidden>
+        <TowerSection />
       </div>
     </main>
   );

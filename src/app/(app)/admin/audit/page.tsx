@@ -18,9 +18,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const link = (type: string, id: string | null) => (id && type === "asset" ? `/assets/${id}` : id && type === "user" ? `/admin/users/${id}` : null);
   return (
     <>
-      <PageHeader title="Audit Log" subtitle="Every important change, sign-in and export. Entries cannot be edited or deleted." />
+      <PageHeader title="Audit log" subtitle="Entries cannot be edited or deleted." />
       <Card pad={false}>
-        <form className="grid gap-2 border-b border-line p-3 sm:grid-cols-2 lg:grid-cols-5">
+        <form className="grid gap-2 border-b border-line p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_auto]">
           <input name="q" defaultValue={sp.q} placeholder="Search summary or action" className={inputClass} aria-label="Search" />
           <select name="entityType" defaultValue={sp.entityType ?? ""} className={inputClass} aria-label="Record type">
             <option value="">All record types</option>
@@ -49,14 +49,14 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                   const href = link(r.entityType, r.entityId);
                   return (
                     <tr key={r.id} className="align-top">
-                      <td className={`${td} whitespace-nowrap text-xs text-muted`}>{r.createdAt.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Dubai" })}</td>
-                      <td className={`${td} text-xs`}>{r.actorName ?? "System"}{r.actorCode && <div className="font-mono text-muted">{r.actorCode}</div>}{r.ip && <div className="text-muted">{r.ip}</div>}</td>
-                      <td className={`${td} font-mono text-xs`}>{r.action}</td>
+                      <td className={`${td} whitespace-nowrap text-[13px] text-muted`}>{r.createdAt.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Dubai" })}</td>
+                      <td className={`${td} min-w-40 text-[13px]`}>{r.actorName ?? "System"}{(r.actorCode || r.ip) && <div className="text-muted">{[r.actorCode, r.ip].filter(Boolean).join(", ")}</div>}</td>
+                      <td className={`${td} font-mono text-[13px]`}>{r.action}</td>
                       <td className={`${td} text-sm`}>{href ? <Link className="text-brand-600 hover:underline" href={href}>{r.summary ?? r.entityId}</Link> : r.summary}</td>
-                      <td className={`${td} text-xs`}>
+                      <td className={`${td} text-[13px]`}>
                         {r.changes && (
                           <details>
-                            <summary className="cursor-pointer text-brand-600">{Object.keys(r.changes).length} field(s)</summary>
+                            <summary className="cursor-pointer text-brand-600">{Object.keys(r.changes).length} field{Object.keys(r.changes).length === 1 ? "" : "s"}</summary>
                             <ul className="mt-1 space-y-0.5">
                               {Object.entries(r.changes).map(([k, c]) => (
                                 <li key={k}><span className="text-muted">{k}:</span> {JSON.stringify(c.from)} → {JSON.stringify(c.to)}</li>

@@ -4,7 +4,7 @@ import { db } from "@/server/db";
 import { requireActor } from "@/server/request";
 import { getAssetProfile } from "@/server/services/assets";
 import { AppError } from "@/server/errors";
-import { Alert, Badge, Card, DL, LinkButton, PageHeader, cx } from "@/components/ui";
+import { Alert, Badge, Card, DL, LinkButton, PageHeader, Stat, StatStrip, Table, td, th, cx } from "@/components/ui";
 import { ClassBadge, ConditionBadge, CriticalityBadge, OpStatus, StageBadge } from "@/components/status";
 import { AddEventForm, ApproveEventButton, ArchiveButton } from "@/components/asset-actions";
 import { ASSESSMENT_METHOD, DOCUMENT_KIND, ENVIRONMENT, INSPECTION_RESULT, INSPECTION_TYPE, LIFECYCLE_EVENT, MAINTENANCE_STRATEGY, OWNERSHIP, WARRANTY_CLAIM_STATUS, label } from "@/lib/domain";
@@ -15,7 +15,9 @@ import { listAssessments } from "@/server/services/condition";
 import { listInspections } from "@/server/services/inspections";
 import { ACCEPT_ATTR, ACCEPTED_FILES, listDocuments } from "@/server/services/documents";
 import { listWarranties } from "@/server/services/warranties";
-import { HealthPill, REC_TONE } from "@/components/health";
+import { HealthRing, REC_TONE, healthHex } from "@/components/health";
+import { REC_COLOR } from "@/components/lifecycle-charts";
+import { tabClass } from "@/components/tab-class";
 import {
   ArchiveDocumentButton,
   ArchiveWarrantyButton,
@@ -46,14 +48,14 @@ export const metadata = { title: "Asset" };
 const TABS = [
   ["overview", "Overview", "assets:view"],
   ["details", "Details", "assets:view"],
+  ["maintenance", "Maintenance", "maintenance:view"],
   ["condition", "Condition", "condition:view"],
   ["inspections", "Inspections", "inspections:view"],
-  ["documents", "Documents & photos", "documents:view"],
+  ["documents", "Documents", "documents:view"],
   ["warranty", "Warranty", "warranty:view"],
-  ["maintenance", "Maintenance", "maintenance:view"],
-  ["finance", "Finance & replacement", "financials:view"],
-  ["lifecycle", "Lifecycle timeline", "assets:view"],
-  ["history", "Audit history", "assets:view"],
+  ["finance", "Finance", "financials:view"],
+  ["lifecycle", "Timeline", "assets:view"],
+  ["history", "History", "assets:view"],
 ] as const;
 const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const RESULT_TONE = { pass: "green", pass_with_observations: "amber", fail: "red" } as const;
@@ -105,7 +107,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
   return (
     <>
       <PageHeader
-        crumbs={[{ href: "/assets", label: "Asset Register" }, { label: a.assetCode }]}
+        crumbs={[{ href: "/assets", label: "Asset register" }, { label: a.assetCode }]}
         title={
           <span className="flex flex-wrap items-center gap-2">
             {a.name}
@@ -113,10 +115,10 @@ export default async function AssetProfile({ params, searchParams }: { params: P
             {a.isCriticalEquipment && <Badge tone="red">Critical equipment</Badge>}
           </span>
         }
-        subtitle={<span className="font-mono">{a.assetCode}</span>}
+        subtitle={p.locationLabel}
         actions={
           <>
-            {actor.permissions.has("assets:edit") && !a.archivedAt && <LinkButton variant="primary" href={`/assets/${a.id}/edit`}>Edit</LinkButton>}
+            {actor.permissions.has("assets:edit") && !a.archivedAt && <LinkButton href={`/assets/${a.id}/edit`}>Edit</LinkButton>}
             {actor.permissions.has("assets:delete") && <ArchiveButton id={a.id} code={a.assetCode} archived={Boolean(a.archivedAt)} />}
           </>
         }
@@ -124,7 +126,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
       {sp.saved && <div className="mb-4"><Alert tone="green">Saved.</Alert></div>}
       {a.archivedAt && <div className="mb-4"><Alert tone="amber">Archived on {dt(a.archivedAt)}: {a.archivedReason}</Alert></div>}
 
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <StatStrip>
         {(
           [
             ["Operational status", <OpStatus key="o" v={a.operationalStatus} />],
@@ -135,41 +137,48 @@ export default async function AssetProfile({ params, searchParams }: { params: P
             ["Age", <span key="a" className="text-sm font-semibold" title={p.derived.ageBasis ? `From ${BASIS[p.derived.ageBasis]}` : "No service date recorded"}>{formatAge(p.derived.ageYears)}</span>],
           ] as const
         ).map(([k, v]) => (
-          <div key={k} className="rounded-lg border border-line bg-white px-3 py-2.5">
-            <p className="mb-1 text-xs text-muted">{k}</p>
-            {v}
-          </div>
+          <Stat key={k} label={k} value={v} small />
         ))}
-      </div>
+      </StatStrip>
 
-      <nav className="mb-4 flex gap-1 overflow-x-auto border-b border-line" aria-label="Asset sections">
+      <nav className="mb-5 flex overflow-x-auto border-b border-line [scrollbar-width:none]" aria-label="Asset sections">
         {tabs.map(([k, l]) => (
-          <Link key={k} href={`/assets/${a.id}${k === "overview" ? "" : `?tab=${k}`}`} aria-current={tab === k ? "page" : undefined} className={cx("-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm", tab === k ? "border-brand-600 font-medium text-brand-700" : "border-transparent text-muted hover:text-ink")}>
+          <Link key={k} href={`/assets/${a.id}${k === "overview" ? "" : `?tab=${k}`}`} aria-current={tab === k ? "page" : undefined} className={tabClass(tab === k)}>
             {l}
-            {k === "lifecycle" && <span className="ml-1 text-xs text-muted">({p.events.length})</span>}
           </Link>
         ))}
       </nav>
 
       {tab === "overview" && (
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid gap-5 lg:grid-cols-3">
           {ev && (
-            <Card title="Lifecycle assessment" className="lg:col-span-3" actions={<span className="text-xs text-muted">Calculated from condition, age, PPM and breakdowns</span>}>
-              <div className="flex flex-col gap-5 md:flex-row">
-                <div className="flex shrink-0 items-center gap-4 md:w-64 md:flex-col md:items-start">
-                  <HealthPill h={ev.health} size="lg" />
+            <Card title="Lifecycle assessment" className="lg:col-span-3">
+              <div className="flex flex-col gap-6 md:flex-row md:gap-10">
+                <div className="flex shrink-0 items-center gap-4 md:w-44 md:flex-col md:items-start">
+                  <HealthRing h={ev.health} size={112} caption="health" />
                   <div>
                     <Badge tone={REC_TONE[ev.recommendation]}>{RECOMMENDATION_LABEL[ev.recommendation]}</Badge>
                     <p className="mt-1 text-sm text-muted">{STAGE_LABEL[ev.stage]}</p>
                     {ev.replacementYear && ev.recommendation !== "retired" && <p className="mt-1 text-sm">Replace by <strong>{ev.replacementYear}</strong></p>}
                   </div>
                 </div>
-                <div className="min-w-0 flex-1 space-y-3">
-                  <ul className="space-y-1 text-sm">
+                <ul className="shrink-0 space-y-3 md:w-52" aria-label="What the score is made of">
+                  {([["Condition", ev.scores.condition], ["Life left", ev.scores.life], ["PPM", ev.scores.ppm], ["Reliability", ev.scores.reliability]] as const).map(([k, v]) => (
+                    <li key={k} className="text-[13px]" title={v == null ? "No data yet, so it is left out of the score" : undefined}>
+                      <span className="flex justify-between"><span className="text-muted">{k}</span><span className="font-semibold">{v == null ? <span className="font-normal text-muted">No data</span> : Math.round(v)}</span></span>
+                      <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-slate-100"><span className="block h-full rounded-full" style={{ width: `${v ?? 0}%`, background: healthHex(v) }} /></span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="min-w-0 flex-1 space-y-4">
+                  <ul className="space-y-1.5 text-sm">
                     {ev.reasons.map((r, i) => (
-                      <li key={i} className="flex gap-2">
-                        <Badge tone={REC_TONE[r.level]}>{RECOMMENDATION_LABEL[r.level]}</Badge>
-                        <span>{r.text}</span>
+                      <li key={i} className="flex gap-2.5">
+                        <span className="mt-[7px] h-2 w-2 shrink-0 rounded-full" style={{ background: REC_COLOR[r.level] }} aria-hidden />
+                        <span>
+                          {r.text}
+                          {r.level !== ev.recommendation && <span className="text-muted"> {RECOMMENDATION_LABEL[r.level]}.</span>}
+                        </span>
                       </li>
                     ))}
                   </ul>
@@ -188,13 +197,10 @@ export default async function AssetProfile({ params, searchParams }: { params: P
                       ["Life used", ev.lifeUsed != null ? `${Math.round(ev.lifeUsed * 100)}% of ${ev.adjustedLifeYears} years` : "Unknown"],
                       ["Remaining life (est.)", ev.remainingLifeYears != null ? `${ev.remainingLifeYears} years` : "Unknown"],
                       ["Environment", `${label(ENVIRONMENT, a.environment)} (×${ev.environmentFactor})`],
-                      ["PPM compliance (12 months)", ev.ppm && !ev.ppm.recorded ? "No PPM completion recorded yet" : ev.ppm ? `${ev.ppm.done12} of ${ev.ppm.expected12} (${Math.round(ev.ppm.compliance * 100)}%)` : "Not applicable"],
+                      ["PPM compliance (12 months)", ev.ppm && !ev.ppm.recorded ? "No data yet" : ev.ppm ? `${ev.ppm.done12} of ${ev.ppm.expected12} (${Math.round(ev.ppm.compliance * 100)}%)` : "Not applicable"],
                       ["Breakdowns (12 months)", String(ev.breakdowns12)],
                     ]}
                   />
-                  <p className="text-xs text-muted">
-                    Score parts: condition {ev.scores.condition ?? "n/a"}, life {ev.scores.life ?? "n/a"}, PPM {ev.scores.ppm ?? "n/a"}, reliability {ev.scores.reliability ?? "n/a"}. Parts without data are left out, not counted as good. Repair-cost rules start once service records with costs are recorded (Phase 3).
-                  </p>
                 </div>
               </div>
             </Card>
@@ -206,7 +212,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
                 ["Expected useful life", a.usefulLifeYears ? `${a.usefulLifeYears} years` : null],
                 [p.derived.replacement.source === "calculated" ? "Design life ends" : "Planned replacement (set manually)", p.derived.replacement.date ? formatDate(p.derived.replacement.date) : "Unknown"],
                 ["Warranty", <Badge key="w" tone={w[1]}>{w[0]}</Badge>],
-                ["Warranty expiry", a.warrantyExpiryDate ? formatDate(a.warrantyExpiryDate) : null],
+                ...(a.warrantyExpiryDate ? ([["Warranty expiry", formatDate(a.warrantyExpiryDate)]] as [string, string][]) : []),
                 ["Last maintenance recorded", (() => {
                   const ev = lastOf("ppm_completed", "repair_completed", "component_replaced", "refurbished");
                   const wo = lastWo?.wo.completedOn ?? null;
@@ -220,23 +226,20 @@ export default async function AssetProfile({ params, searchParams }: { params: P
               ]}
             />
           </Card>
-          <Card title="Where and what">
+          <Card title="Identity">
             <DL
               cols={1}
               items={[
-                ["Location", p.locationLabel],
-                ["Exact location", a.locationDetail],
+                ...(a.locationDetail ? ([["Exact location", a.locationDetail]] as [string, string][]) : []),
                 ["Category", [p.category?.name, p.subcategory?.name, p.type?.name].filter(Boolean).join(" › ")],
-                ["Discipline", p.discipline?.name],
+                ...(p.discipline ? ([["Discipline", p.discipline.name]] as [string, string][]) : []),
                 ["Make / model", [a.manufacturer, a.modelNumber].filter(Boolean).join(" ")],
                 ["Serial number", a.serialNumber],
               ]}
             />
           </Card>
-          <Card title="Parent and child assets" className="lg:col-span-3">
-            {!p.parent && !p.children.length ? (
-              <p className="text-sm text-muted">This asset has no parent or child assets.</p>
-            ) : (
+          {(p.parent || p.children.length > 0) && (
+            <Card title="Parent and child assets" className="lg:col-span-3">
               <div className="space-y-2 text-sm">
                 {p.parent && (
                   <p>
@@ -253,8 +256,8 @@ export default async function AssetProfile({ params, searchParams }: { params: P
                   </ul>
                 )}
               </div>
-            )}
-          </Card>
+            </Card>
+          )}
         </div>
       )}
 
@@ -348,15 +351,15 @@ export default async function AssetProfile({ params, searchParams }: { params: P
       )}
 
       {tab === "condition" && (
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid items-start gap-5 lg:grid-cols-3">
           <Card title="Condition history" className="lg:col-span-2" pad={false}>
             {assessments.length === 0 ? (
-              <p className="p-4 text-sm text-muted">No condition assessments yet. Record one to give the asset a dated, evidenced grade.</p>
+              <p className="p-5 text-sm text-muted">No condition assessments yet. Record one to give the asset a dated, evidenced grade.</p>
             ) : (
               <ul className="divide-y divide-line">
                 {assessments.map(({ a: x, by }) => (
-                  <li key={x.id} className={`flex gap-3 px-4 py-3 text-sm ${x.voidedAt ? "opacity-60" : ""}`}>
-                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-semibold ${x.voidedAt ? "bg-slate-200 line-through" : x.grade >= 4 ? "bg-red-100 text-red-800" : x.grade === 3 ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800"}`}>{x.grade}</span>
+                  <li key={x.id} className={`flex gap-3 px-5 py-3.5 text-sm ${x.voidedAt ? "opacity-60" : ""}`}>
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-semibold ${x.voidedAt ? "bg-slate-200 line-through" : x.grade >= 4 ? "bg-red-100 text-red-800" : x.grade === 3 ? "bg-amber-100 text-amber-900" : "bg-brand-100 text-brand-700"}`}>{x.grade}</span>
                     <div className="min-w-0 flex-1">
                       <p className={x.voidedAt ? "line-through" : "font-medium"}>
                         {CONDITION_GRADE_LABEL[x.grade]} · {formatDate(x.assessedOn)} · {label(ASSESSMENT_METHOD, x.method)}
@@ -376,21 +379,21 @@ export default async function AssetProfile({ params, searchParams }: { params: P
           {can("condition:create") && (
             <Card title="Record a condition assessment">
               <AssessmentForm assetId={a.id} today={today} />
-              <p className="mt-3 text-xs text-muted">1 very good · 2 good · 3 fair · 4 poor · 5 very poor. The newest assessment sets the asset&apos;s condition.</p>
+              <p className="mt-3 text-xs text-muted">The newest assessment sets the asset&apos;s condition.</p>
             </Card>
           )}
         </div>
       )}
 
       {tab === "inspections" && (
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid items-start gap-5 lg:grid-cols-3">
           <Card title="Inspections" className="lg:col-span-2" pad={false}>
             {insp.length === 0 ? (
-              <p className="p-4 text-sm text-muted">No inspections recorded.</p>
+              <p className="p-5 text-sm text-muted">No inspections recorded.</p>
             ) : (
               <ul className="divide-y divide-line">
                 {insp.map(({ i: x, by }) => (
-                  <li key={x.id} className={`flex gap-3 px-4 py-3 text-sm ${x.voidedAt ? "opacity-60" : ""}`}>
+                  <li key={x.id} className={`flex gap-3 px-5 py-3.5 text-sm ${x.voidedAt ? "opacity-60" : ""}`}>
                     <div className="min-w-0 flex-1">
                       <div className={`flex flex-wrap items-center gap-2 ${x.voidedAt ? "line-through" : ""}`}>
                         <span className="font-medium">{INSPECTION_TYPE[x.inspectionType]}</span>
@@ -421,10 +424,10 @@ export default async function AssetProfile({ params, searchParams }: { params: P
       )}
 
       {tab === "documents" && (
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid items-start gap-5 lg:grid-cols-3">
           <Card title="Documents and photos" className="lg:col-span-2" pad={false}>
             {docs.length === 0 ? (
-              <p className="p-4 text-sm text-muted">No documents yet.</p>
+              <p className="p-5 text-sm text-muted">No documents yet.</p>
             ) : (
               <>
                 {docs.some((d) => d.d.contentType.startsWith("image/") && d.d.contentType !== "image/heic") && (
@@ -441,7 +444,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
                 )}
                 <ul className="divide-y divide-line">
                   {docs.map(({ d, by }) => (
-                    <li key={d.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                    <li key={d.id} className="flex items-center gap-3 px-5 py-3 text-sm">
                       <div className="min-w-0 flex-1">
                         <a href={`/api/documents/${d.id}`} target="_blank" rel="noopener" className="font-medium text-brand-600 hover:underline">
                           {d.title}
@@ -490,13 +493,13 @@ export default async function AssetProfile({ params, searchParams }: { params: P
               actions={maintCanEdit && a.maintenanceClass === "maintainable" ? <ScheduleDialog assetId={a.id} contractors={contractorOpts} people={people} leadDays={defaults.leadDays} today={today} /> : undefined}
             >
               {a.maintenanceClass !== "maintainable" ? (
-                <p className="p-4 text-sm text-muted">This asset is non-maintainable, so it gets no planned maintenance. Breakdowns and inspections can still be recorded as work orders.</p>
+                <p className="p-5 text-sm text-muted">This asset is non-maintainable, so it gets no planned maintenance. Breakdowns and inspections can still be recorded as work orders.</p>
               ) : schedules.length === 0 ? (
-                <p className="p-4 text-sm text-muted">No PPM schedule yet.{maintCanEdit ? " Add one to have work orders raised automatically before each due date." : ""}</p>
+                <p className="p-5 text-sm text-muted">No PPM schedule yet.{maintCanEdit ? " Add one to have work orders raised automatically before each due date." : ""}</p>
               ) : (
                 <ul className="divide-y divide-line">
                   {schedules.map((r) => (
-                    <li key={r.s.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+                    <li key={r.s.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5 text-sm">
                       <div className="min-w-0 flex-1">
                         <p className="font-medium">
                           {r.s.title} {!r.s.active && <Badge tone="gray">Paused</Badge>} {r.overdue && <Badge tone="red">Overdue</Badge>}
@@ -533,12 +536,12 @@ export default async function AssetProfile({ params, searchParams }: { params: P
           )}
           <Card title="Work orders and service history" pad={false} actions={wos && wos.total > wos.rows.length ? <Link href={`/work-orders?assetId=${a.id}&status=all`} className="text-sm text-brand-600 hover:underline">All {wos.total}</Link> : undefined}>
             {!wos || wos.rows.length === 0 ? (
-              <p className="p-4 text-sm text-muted">No work orders or service records for this asset yet.</p>
+              <p className="p-5 text-sm text-muted">No work orders or service records for this asset yet.</p>
             ) : (
               <ul className="divide-y divide-line">
                 {wos.rows.map((r) => (
                   <li key={r.wo.id}>
-                    <Link href={`/work-orders/${r.wo.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm hover:bg-slate-50">
+                    <Link href={`/work-orders/${r.wo.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3.5 text-sm hover:bg-slate-50">
                       <span className="font-mono text-xs text-brand-600">{r.wo.woNumber}</span>
                       <span className="min-w-0 flex-1 font-medium">{r.wo.title}</span>
                       <span className="text-xs text-muted">{workTypeLabel(r.wo.workType)}</span>
@@ -563,7 +566,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
 
       {tab === "finance" && fin && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <StatStrip className="mb-0">
             {(
               [
                 ["Capital cost", fin.capital.known ? money(fin.capital.total, fin.currency) : "Unknown", fin.capital.known ? "Purchase + installation + commissioning" : "No purchase cost on the asset"],
@@ -574,45 +577,49 @@ export default async function AssetProfile({ params, searchParams }: { params: P
                     ? `Straight line, ${money(fin.depreciation.annual, fin.currency)} a year, ${fin.depreciation.yearsElapsed} of ${fin.depreciation.lifeYears} years`
                     : `Needs ${fin.depreciation.missing.join(", ")}`,
                 ],
-                ["Maintenance, last 12 months", money(fin.maintenance.last12, fin.currency), `${money(fin.maintenance.lifetime, fin.currency)} over ${fin.maintenance.workOrders} verified work orders`],
+                [
+                  "Maintenance, last 12 months",
+                  fin.maintenance.lifetime ? money(fin.maintenance.last12, fin.currency) : "None recorded",
+                  fin.maintenance.lifetime ? `${money(fin.maintenance.lifetime, fin.currency)} over ${fin.maintenance.workOrders} verified work order${fin.maintenance.workOrders === 1 ? "" : "s"}` : "Comes from verified work orders",
+                ],
                 [
                   "Repair spend vs replacement",
                   fin.repairRatio12 == null ? "—" : `${fin.repairRatio12}%`,
                   fin.replacementCost ? `Of ${money(fin.replacementCost, fin.currency)} (${fin.replacementCostSource}), last 12 months` : "No replacement or purchase cost",
                 ],
-                ["Total cost of ownership", money(fin.totalCostOfOwnership, fin.currency), "Capital, upgrades, maintenance and other costs, less income"],
+                ["Total cost of ownership", fin.totalCostOfOwnership || fin.capital.known ? money(fin.totalCostOfOwnership, fin.currency) : "Unknown", "Capital, upgrades, maintenance and other costs, less income"],
               ] as const
             ).map(([k, v, note]) => (
-              <div key={k} className="rounded-lg border border-line bg-white px-3 py-2">
-                <p className="text-xs text-muted">{k}</p>
-                <p className="text-lg font-semibold tabular-nums">{v}</p>
-                <p className="text-xs text-muted">{note}</p>
-              </div>
+              <Stat key={k} label={k} value={<span className="text-xl">{v}</span>} note={note} />
             ))}
-          </div>
+          </StatStrip>
 
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid items-start gap-5 lg:grid-cols-3">
             <Card title="Costs by year" pad={false} className="lg:col-span-2">
-              <table className="w-full text-sm">
+              {!fin.byYear.some((y) => y.maintenance || y.otherCosts || y.income) ? (
+                <p className="p-5 text-sm text-muted">Nothing spent on this asset yet. Verified work orders and recorded costs are added up here by year.</p>
+              ) : (
+              <Table>
                 <thead>
-                  <tr className="text-left text-xs text-muted">
-                    <th className="px-4 py-2 font-medium">Year</th>
-                    <th className="px-4 py-2 text-right font-medium">Maintenance (work orders)</th>
-                    <th className="px-4 py-2 text-right font-medium">Other costs</th>
-                    <th className="px-4 py-2 text-right font-medium">Income</th>
+                  <tr>
+                    <th className={th}>Year</th>
+                    <th className={`${th} text-right`}>Maintenance (work orders)</th>
+                    <th className={`${th} text-right`}>Other costs</th>
+                    <th className={`${th} text-right`}>Income</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-line">
-                  {fin.byYear.map((y) => (
+                <tbody>
+                  {fin.byYear.slice(fin.byYear.findIndex((y) => y.maintenance || y.otherCosts || y.income)).map((y) => (
                     <tr key={y.year}>
-                      <td className="px-4 py-2 tabular-nums">{y.year}</td>
-                      <td className="px-4 py-2 text-right tabular-nums">{y.maintenance ? money(y.maintenance, fin.currency) : "—"}{y.workOrders ? <span className="ml-1 text-xs text-muted">({y.workOrders})</span> : null}</td>
-                      <td className="px-4 py-2 text-right tabular-nums">{y.otherCosts ? money(y.otherCosts, fin.currency) : "—"}</td>
-                      <td className="px-4 py-2 text-right tabular-nums">{y.income ? money(y.income, fin.currency) : "—"}</td>
+                      <td className={td}>{y.year}</td>
+                      <td className={`${td} text-right`}>{y.maintenance ? money(y.maintenance, fin.currency) : "—"}{y.workOrders ? <span className="ml-1 text-xs text-muted">({y.workOrders})</span> : null}</td>
+                      <td className={`${td} text-right`}>{y.otherCosts ? money(y.otherCosts, fin.currency) : "—"}</td>
+                      <td className={`${td} text-right`}>{y.income ? money(y.income, fin.currency) : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
+              )}
             </Card>
 
             <div className="space-y-4">
@@ -688,11 +695,11 @@ export default async function AssetProfile({ params, searchParams }: { params: P
 
           <Card title="Financial records" pad={false} actions={can("financials:create") ? <FinancialEntryDialog assetId={a.id} currency={a.currency} today={today} /> : undefined}>
             {fin.entries.length === 0 ? (
-              <p className="p-4 text-sm text-muted">No costs recorded beyond the purchase and work orders.</p>
+              <p className="p-5 text-sm text-muted">No costs recorded beyond the purchase and work orders.</p>
             ) : (
               <ul className="divide-y divide-line">
                 {fin.entries.map((e) => (
-                  <li key={e.id} className={cx("flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm", e.voidedAt && "opacity-60")}>
+                  <li key={e.id} className={cx("flex flex-wrap items-center gap-3 px-5 py-3 text-sm", e.voidedAt && "opacity-60")}>
                     <div className="min-w-0 flex-1">
                       <p className={cx("font-medium", e.voidedAt && "line-through")}>
                         {FINANCIAL_ENTRY_TYPE[e.entryType]} · <span className="tabular-nums">{e.entryType === "disposal_proceeds" ? "+" : ""}{money(e.amount, e.currency)}</span>
@@ -712,7 +719,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
             )}
           </Card>
           <p className="text-xs text-muted">
-            Book value is straight-line from the capital cost over the asset&apos;s useful life to a {fin.residualValuePct}% residual (Financial Settings). Capital improvements are counted in the cost of ownership, not depreciated separately.
+            Book value is straight-line from the capital cost over the asset&apos;s useful life to a {fin.residualValuePct}% residual (Financial rules). Capital improvements are counted in the cost of ownership, not depreciated separately.
           </p>
         </div>
       )}
@@ -774,7 +781,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
       )}
 
       {tab === "lifecycle" && (
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid gap-5 lg:grid-cols-3">
           <Card title="Timeline" className="lg:col-span-2">
             <ol className="relative space-y-4 border-l border-line pl-5">
               {p.events.map((e) => (
@@ -808,11 +815,11 @@ export default async function AssetProfile({ params, searchParams }: { params: P
       {tab === "history" && (
         <Card title="Audit history" pad={false}>
           {p.history.length === 0 ? (
-            <p className="p-4 text-sm text-muted">No changes recorded.</p>
+            <p className="p-5 text-sm text-muted">No changes recorded.</p>
           ) : (
             <ul className="divide-y divide-line">
               {p.history.map((h) => (
-                <li key={h.id} className="px-4 py-3 text-sm">
+                <li key={h.id} className="px-5 py-3.5 text-sm">
                   <div className="flex flex-wrap justify-between gap-2">
                     <span className="font-medium">{h.summary ?? h.action}</span>
                     <span className="text-xs text-muted">{dt(h.createdAt)} · {h.actorName ?? "System"}</span>

@@ -92,6 +92,16 @@ src/app/api/v1/             JSON API over the same services
 tests/unit, tests/integration, tests/smoke
 ```
 
+Look and layout live in a few files, so a change there reaches every screen:
+
+- `src/app/globals.css`: colours, type, radii and shadows as Tailwind tokens.
+- `src/components/ui.tsx`: buttons, cards, `StatStrip`, badges, tables, inputs.
+- `src/lib/navigation.ts` and `src/app/(app)/layout.tsx`: the menu and the Settings tabs.
+
+Two rules keep it consistent. Petrol is the interface (links, primary buttons, focus); red, orange, amber
+and violet appear only where an asset or a job needs someone to act. Routine states stay grey with a
+coloured dot, and criticality is a level meter because it describes the asset rather than raising an alarm.
+
 Key rules enforced in the **database**, not just the app:
 - `lifecycle_events` and `audit_logs` are append-only (UPDATE/DELETE raise an error). The only allowed
   update is the one-time approval stamp on an event that needs approval.
@@ -111,13 +121,13 @@ Key rules enforced in the **database**, not just the app:
 - An asset's status or stage can only become `disposed` when it has a completed disposal, and cannot leave
   `disposed` afterwards.
 
-Phase 2 pages: Lifecycle Overview, Inspections Due, Warranties, Lifecycle Settings, and the
-Condition / Inspections / Documents & photos / Warranty tabs on each asset. The engine lives in
+Phase 2 pages: Lifecycle, Inspections, Warranties, Lifecycle rules (under Settings), and the
+Condition / Inspections / Documents / Warranty tabs on each asset. The engine lives in
 `src/lib/engine.ts` (pure function) and results are stored in `asset_evaluations`.
 
 Phase 3 pages: Work Orders (raise, assign, start, hold, complete with costs and photos, verify, send
 back, cancel), PPM Schedules, Approvals, Contractors, Notifications (bell in the header), Maintenance
-Settings, and a Maintenance tab on each asset (schedules, work orders, "Record past service" for history
+rules (under Settings), and a Maintenance tab on each asset (schedules, work orders, "Record past service" for history
 from another CAFM). Closing a work order writes the asset's lifecycle event, advances its PPM schedule
 and feeds the engine (PPM compliance, breakdowns, repair cost).
 
@@ -127,12 +137,12 @@ and feeds the engine (PPM compliance, breakdowns, repair cost).
   contractor". They then see only work orders given to their company or to them, on sites the company
   covers, and cannot raise, cancel or verify work.
 - **Verification**: whoever completed a job cannot verify it (four-eyes) unless "Allow self-verification"
-  is switched on in Maintenance Settings.
+  is switched on in Maintenance rules.
 
-Phase 4 pages: a Finance & replacement tab on each asset (cost of ownership, book value, costs by year,
-financial records, replacement plan, disposal), Replacement Planning (10-year capex forecast, plans,
+Phase 4 pages: a Finance tab on each asset (cost of ownership, book value, costs by year,
+financial records, replacement plan, disposal), Replacement (10-year forecast, plans,
 assets the engine says to replace with no plan, Excel export), Disposals (request, approve, complete,
-certificates), Financial Settings (residual value, cost escalation), and plans and disposals in the
+certificates), Financial rules under Settings (residual value, cost escalation), and plans and disposals in the
 Approvals inbox.
 
 - **Replacement**: anyone with `replacement:create` proposes; someone else with `replacement:approve`

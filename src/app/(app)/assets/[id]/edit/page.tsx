@@ -20,7 +20,7 @@ export default async function EditAsset({ params }: { params: Promise<{ id: stri
   const a = p.asset;
   return (
     <>
-      <PageHeader title={`Edit ${a.assetCode}`} subtitle={a.name} crumbs={[{ href: "/assets", label: "Asset Register" }, { href: `/assets/${a.id}`, label: a.assetCode }, { label: "Edit" }]} />
+      <PageHeader title={`Edit ${a.assetCode}`} subtitle={a.name} crumbs={[{ href: "/assets", label: "Asset register" }, { href: `/assets/${a.id}`, label: a.assetCode }, { label: "Edit" }]} />
       {a.archivedAt ? (
         <Alert>This asset is archived. Restore it before editing.</Alert>
       ) : (

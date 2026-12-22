@@ -17,7 +17,7 @@ export const metadata = { title: "Raise work order" };
 export default async function NewWorkOrder({ searchParams }: { searchParams: Promise<{ asset?: string; q?: string }> }) {
   const actor = await requireActor("maintenance:create");
   const sp = await searchParams;
-  const crumbs = [{ href: "/work-orders", label: "Work Orders" }, { label: "Raise" }];
+  const crumbs = [{ href: "/work-orders", label: "Work orders" }, { label: "Raise" }];
   if (!sp.asset) {
     const results = sp.q ? await searchAssetsBrief(db, actor, sp.q, 30) : [];
     return (

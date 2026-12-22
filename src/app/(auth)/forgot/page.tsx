@@ -10,7 +10,7 @@ export default async function ForgotPage() {
   if (await getActor()) redirect("/");
   return (
     <>
-      <h1 className="mb-1 text-lg font-semibold">Forgot your password?</h1>
+      <h1 className="mb-2 text-[32px] font-semibold leading-tight tracking-[-0.02em]">Forgot your password?</h1>
       {smtpConfigured() ? (
         <>
           <p className="mb-5 text-sm text-muted">Enter your user ID, employee ID or email. If your account has an email address we will send a link to set a new password.</p>

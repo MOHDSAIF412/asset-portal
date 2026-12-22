@@ -6,7 +6,7 @@ import { assigneeOptions, getWorkOrder } from "@/server/services/work-orders";
 import { contractorOptions } from "@/server/services/contractors";
 import { ACCEPT_ATTR } from "@/server/services/documents";
 import { AppError } from "@/server/errors";
-import { Alert, Badge, Card, DL, PageHeader } from "@/components/ui";
+import { Alert, Badge, Card, DL, PageHeader, Stat, StatStrip } from "@/components/ui";
 import { CriticalityBadge, OpStatus, PriorityBadge, WorkStatusBadge, workTypeLabel } from "@/components/status";
 import { AssignDialog, CancelButton, CompleteForm, HoldButton, NoteForm, RejectButton, StartButton, VerifyForm, WorkOrderUpload } from "@/components/maintenance-forms";
 import { DOCUMENT_KIND, WORK_STATUS, label } from "@/lib/domain";
@@ -16,6 +16,8 @@ export const metadata = { title: "Work order" };
 
 const dt = (d: Date) => d.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dubai" });
 const money = (v: number | null | undefined, cur: string) => (v == null ? null : `${cur} ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+/** Only the rows that were filled in, so a short job reads as a short record. */
+const recorded = (items: [string, React.ReactNode][]) => items.filter(([, v]) => v != null && v !== "");
 const num = (v: number | null | undefined, unit: string) => (v == null ? null : `${v.toLocaleString("en-US")} ${unit}`);
 const UPDATE_LABEL: Record<string, string> = { created: "Raised", status: "Status", assigned: "Assigned", note: "Note", correction: "Correction" };
 
@@ -36,7 +38,7 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
   return (
     <>
       <PageHeader
-        crumbs={[{ href: "/work-orders", label: "Work Orders" }, { label: wo.woNumber }]}
+        crumbs={[{ href: "/work-orders", label: "Work orders" }, { label: wo.woNumber }]}
         title={
           <span className="flex flex-wrap items-center gap-2">
             {wo.title}
@@ -63,7 +65,7 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
       {wo.status === "cancelled" && <div className="mb-4"><Alert tone="amber">Cancelled: {wo.cancelledReason}</Alert></div>}
       {d.overdue && <div className="mb-4"><Alert>Overdue: was due {formatDate(wo.dueBy)}.</Alert></div>}
 
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <StatStrip>
         {(
           [
             ["Status", <WorkStatusBadge key="s" v={wo.status} />],
@@ -72,12 +74,9 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
             ["Who", <span key="w" className="text-sm">{d.contractor?.name ?? "In-house"}{d.names.assignee ? ` · ${d.names.assignee}` : ""}</span>],
           ] as const
         ).map(([k, v]) => (
-          <div key={k} className="rounded-lg border border-line bg-white px-3 py-2.5">
-            <p className="mb-1 text-xs text-muted">{k}</p>
-            {v}
-          </div>
+          <Stat key={k} label={k} value={v} small />
         ))}
-      </div>
+      </StatStrip>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
@@ -102,7 +101,7 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
                 <div className="space-y-3">
                   <p className="text-sm">Completed by <strong>{d.names.completedBy}</strong> on {formatDate(wo.completedOn)}. It becomes part of the asset&apos;s service history once verified.</p>
                   {actions.verify && <VerifyForm id={wo.id} />}
-                  {actions.verifyBlockedOwn && <Alert tone="amber">You completed this, so someone else verifies it. An administrator can change that in Maintenance Settings.</Alert>}
+                  {actions.verifyBlockedOwn && <Alert tone="amber">You completed this, so someone else verifies it. An administrator can change that in Maintenance rules.</Alert>}
                   {actions.reject && <RejectButton id={wo.id} />}
                   {!actions.verify && !actions.reject && <p className="text-sm text-muted">Waiting for the client&apos;s facilities team to verify.</p>}
                 </div>
@@ -119,7 +118,7 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
                 ["Raised by", d.names.raisedBy],
                 ["Scheduled for", wo.scheduledFor ? formatDate(wo.scheduledFor) : null],
                 ...(d.schedule ? ([["PPM schedule", `${d.schedule.title} (${d.schedule.frequency})`]] as [string, string][]) : []),
-                ...(d.schedule?.tasks ? ([["Tasks", <span key="t" className="whitespace-pre-wrap">{d.schedule.tasks}</span>]] as [string, React.ReactNode][]) : []),
+                ...(d.schedule?.tasks && d.schedule.tasks.trim() !== wo.problem?.trim() ? ([["Tasks", <span key="t" className="whitespace-pre-wrap">{d.schedule.tasks}</span>]] as [string, React.ReactNode][]) : []),
               ]}
             />
           </Card>
@@ -128,7 +127,7 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
             <Card title="Service record">
               <DL
                 cols={2}
-                items={[
+                items={recorded([
                   ["Attended", wo.attendedOn ? formatDate(wo.attendedOn) : null],
                   ["Completed", wo.completedOn ? `${formatDate(wo.completedOn)}${d.names.completedBy ? ` by ${d.names.completedBy}` : ""}` : null],
                   ["Technician", wo.technician],
@@ -142,17 +141,17 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
                   ["Labour cost", money(wo.labourCost, wo.currency)],
                   ["Parts and materials", money(wo.partsCost, wo.currency)],
                   ["Contractor invoice", money(wo.contractorCost, wo.currency)],
-                  ["Total cost", <strong key="tc">{money(wo.totalCost, wo.currency)}</strong>],
+                  ["Total cost", wo.totalCost ? <strong key="tc">{money(wo.totalCost, wo.currency)}</strong> : null],
                   ["Recommendations", wo.recommendations],
                   ["Next service", wo.nextServiceOn ? formatDate(wo.nextServiceOn) : null],
                   ["Verified", wo.verifiedAt ? `${dt(wo.verifiedAt)} by ${d.names.verifiedBy}${wo.verificationNotes ? `. ${wo.verificationNotes}` : ""}` : null],
-                ]}
+                ])}
               />
             </Card>
           )}
 
           <Card title="Photos and files">
-            {d.documents.length === 0 && <p className="text-sm text-muted">No photos or reports yet.</p>}
+            {d.documents.length === 0 && <p className="mb-4 text-sm text-muted">No photos or reports yet.</p>}
             {photos.length > 0 && (
               <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {photos.map((p) => (
@@ -179,9 +178,11 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
 
         <div className="space-y-4">
           <Card title="Asset">
-            <Link href={`/assets/${asset.id}`} className="font-mono text-xs text-brand-600 hover:underline">{asset.assetCode}</Link>
-            <p className="font-medium">{asset.name}</p>
-            <p className="mt-1 text-xs text-muted">{asset.locationLabel}</p>
+            <Link href={`/assets/${asset.id}`} className="group block">
+              <span className="block font-semibold group-hover:text-brand-600">{asset.name}</span>
+              <span className="block font-mono text-[13px] text-brand-600">{asset.assetCode}</span>
+            </Link>
+            <p className="mt-1 text-[13px] text-muted">{asset.locationLabel}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <OpStatus v={asset.operationalStatus} />
               <CriticalityBadge v={asset.criticality} />

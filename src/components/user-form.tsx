@@ -49,8 +49,8 @@ export function UserForm({ user, roles, locations, canGrantAll, contractors = []
         {fe.roleIds && <p className="mb-2 text-xs text-red-700">{fe.roleIds[0]}</p>}
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {roles.map((r) => (
-            <label key={r.id} className="flex gap-2 rounded-md border border-line p-2 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50">
-              <input type="checkbox" name="roleIds" value={r.id} defaultChecked={user?.roleIds.includes(r.id)} className="mt-0.5" />
+            <label key={r.id} className="flex gap-2.5 rounded-md border border-line p-3 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50">
+              <input type="checkbox" name="roleIds" value={r.id} defaultChecked={user?.roleIds.includes(r.id)} className="mt-[3px] self-start" />
               <span>
                 <span className="font-medium">{r.name}</span>
                 {r.description && <span className="block text-xs text-muted">{r.description}</span>}
@@ -65,7 +65,7 @@ export function UserForm({ user, roles, locations, canGrantAll, contractors = []
         </label>
         {!all && (
           <Field label="Limit to these locations (and everything inside them)" error={fe.locationIds} className="mt-3">
-            <div className="max-h-72 overflow-y-auto rounded-md border border-line p-2">
+            <div className="max-h-72 overflow-y-auto rounded-md border border-line p-3">
               {locations.map((l) => (
                 <label key={l.id} className={`flex items-center gap-2 py-0.5 text-sm ${l.inScope ? "" : "opacity-40"}`} style={{ paddingLeft: l.depth * 16 }}>
                   <input type="checkbox" name="locationIds" value={l.id} defaultChecked={user?.locationIds.includes(l.id)} disabled={!l.inScope} /> {l.label}

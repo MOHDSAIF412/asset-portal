@@ -1,16 +1,18 @@
 import Link from "next/link";
 import { db } from "@/server/db";
+import { AssetCell } from "@/components/asset-cell";
 import { requireActor } from "@/server/request";
 import { capexForecast, listPlans, planListSchema, replacementCandidates } from "@/server/services/replacement";
-import { btnClass, Card, cx, EmptyState, inputBase, LinkButton, PageHeader, Table, td, th } from "@/components/ui";
+import { btnClass, Card, cx, EmptyState, inputBase, LinkButton, PageHeader, Stat, StatStrip, Table, td, th } from "@/components/ui";
 import { CriticalityBadge, PlanPriorityBadge, PlanStatusBadge } from "@/components/status";
 import { HealthPill, RecBadge } from "@/components/health";
 import { ApprovePlanButton, PlanDialog } from "@/components/finance-forms";
+import { CapexColumns } from "@/components/lifecycle-charts";
 import { REPLACEMENT_STATUS } from "@/lib/domain";
 import { todayIso } from "@/lib/dates";
 import type { Recommendation } from "@/lib/engine";
 
-export const metadata = { title: "Replacement Planning" };
+export const metadata = { title: "Replacement" };
 
 const short = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : Math.round(n).toLocaleString("en-US"));
 const full = (n: number, cur = "AED") => `${cur} ${Math.round(n).toLocaleString("en-US")}`;
@@ -24,43 +26,53 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
   const max = Math.max(1, ...fc.years.map((y) => y.committed + y.pending + y.estimate));
   const tot = fc.years.reduce((s, y) => ({ c: s.c + y.committed, p: s.p + y.pending, e: s.e + y.estimate }), { c: 0, p: 0, e: 0 });
   const thisYear = Number(todayIso().slice(0, 4));
+  // With no costs recorded anywhere, "AED 0" would be wrong rather than empty, so the page counts assets instead.
+  const amount = (n: number) => (n ? full(n, cur) : "None");
+  const hasMoney = tot.c + tot.p + tot.e > 0;
+  const counts = fc.years.reduce((s, y) => ({ plans: s.plans + y.plans, due: s.due + y.estimateAssets }), { plans: 0, due: 0 });
+  const candCosts = cands.some((c) => c.cost != null);
   const canPropose = actor.permissions.has("replacement:create");
   return (
     <>
       <PageHeader
-        title="Replacement Planning"
-        subtitle="Ten-year capital forecast from replacement plans, plus the lifecycle engine's estimate for assets nobody has planned yet."
+        title="Replacement"
+        subtitle="Ten-year forecast from your plans, plus the engine's estimate for assets with no plan."
         actions={actor.permissions.has("replacement:export") ? <LinkButton href="/api/export/replacement">Export to Excel</LinkButton> : undefined}
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {hasMoney ? (
+      <StatStrip>
         {(
           [
-            ["Committed, 10 years", full(tot.c, cur), "Approved and ordered plans"],
-            ["Pending approval", full(tot.p, cur), "Proposed and deferred plans"],
-            ["Not yet planned", full(tot.e, cur), fc.costEscalationPct ? `Engine estimate, +${fc.costEscalationPct}% a year` : "Engine estimate at today's cost"],
-            ["This year", full(fc.years[0].committed + fc.years[0].pending + fc.years[0].estimate, cur), "Including anything overdue"],
+            ["Committed, 10 years", amount(tot.c), "Approved and ordered plans"],
+            ["Pending approval", amount(tot.p), "Proposed and deferred plans"],
+            ["Not yet planned", amount(tot.e), fc.costEscalationPct ? `Engine estimate, +${fc.costEscalationPct}% a year` : "Engine estimate at today's cost"],
+            ["This year", amount(fc.years[0].committed + fc.years[0].pending + fc.years[0].estimate), "Including anything overdue"],
           ] as const
         ).map(([k, v, n]) => (
-          <div key={k} className="rounded-lg border border-line bg-white px-3 py-2">
-            <p className="text-xs text-muted">{k}</p>
-            <p className="text-lg font-semibold tabular-nums">{v}</p>
-            <p className="text-xs text-muted">{n}</p>
-          </div>
+          <Stat key={k} label={k} value={v} note={n} />
         ))}
-      </div>
+      </StatStrip>
+      ) : (
+        <StatStrip>
+          <Stat label="Replacement plans, 10 years" value={counts.plans} />
+          <Stat label="Due with no plan, 10 years" value={counts.due} />
+          <Stat label="Due within 3 years" value={fc.years.slice(0, 3).reduce((n, y) => n + y.plans + y.estimateAssets, 0)} />
+        </StatStrip>
+      )}
       {fc.mixedCurrencies && <p className="mb-3 text-xs text-amber-800">Assets use more than one currency ({fc.currencies.join(", ")}); totals add them as they are, without conversion.</p>}
 
-      <Card title="Capex forecast by year" className="mb-4">
+      {hasMoney ? (
+      <Card title="Capex forecast by year" className="mb-5">
         <ul className="space-y-2">
           {fc.years.map((y) => {
             const total = y.committed + y.pending + y.estimate;
             return (
-              <li key={y.year} className="grid grid-cols-[3.5rem_1fr_7rem] items-center gap-3 text-sm">
+              <li key={y.year} className="grid grid-cols-[3rem_minmax(0,1fr)_9rem] items-center gap-3 text-sm">
                 <Link href={`/replacement?year=${y.year}&status=all`} className="tabular-nums text-brand-600 hover:underline">{y.year}</Link>
-                <div className="flex h-5 overflow-hidden rounded bg-slate-100" title={`Committed ${full(y.committed, cur)} · pending ${full(y.pending, cur)} · estimate ${full(y.estimate, cur)}`}>
-                  <div className="bg-brand-600" style={{ width: `${(y.committed / max) * 100}%` }} />
-                  <div className="bg-amber-400" style={{ width: `${(y.pending / max) * 100}%` }} />
-                  <div className="bg-slate-300" style={{ width: `${(y.estimate / max) * 100}%` }} />
+                <div className="flex h-4 gap-[2px] overflow-hidden rounded-r" title={`Committed ${full(y.committed, cur)} · pending ${full(y.pending, cur)} · estimate ${full(y.estimate, cur)}`}>
+                  {y.committed > 0 && <div className="bg-brand-600" style={{ width: `${(y.committed / max) * 100}%` }} />}
+                  {y.pending > 0 && <div className="bg-[#EA8A2F]" style={{ width: `${(y.pending / max) * 100}%` }} />}
+                  {y.estimate > 0 && <div className="bg-[#9CCFC6]" style={{ width: `${(y.estimate / max) * 100}%` }} />}
                 </div>
                 <span className="text-right tabular-nums">
                   {total ? short(total) : "—"}
@@ -77,13 +89,18 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
         </ul>
         <div className="mt-3 flex flex-wrap gap-4 text-xs text-muted">
           <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-brand-600" /> Committed</span>
-          <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-400" /> Pending approval</span>
-          <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-slate-300" /> Engine estimate, no plan yet</span>
+          <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#EA8A2F]" /> Pending approval</span>
+          <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#9CCFC6]" /> Engine estimate, no plan yet</span>
         </div>
       </Card>
+      ) : (
+        <Card title="Assets due each year" className="mb-5">
+          <CapexColumns years={fc.years} href={(y) => `/replacement?year=${y}&status=all`} />
+        </Card>
+      )}
 
-      <Card title="Replacement plans" pad={false} className="mb-4">
-        <form className="flex flex-wrap items-end gap-2 border-b border-line p-3">
+      <Card title="Replacement plans" pad={false} className="mb-5">
+        <form className="flex flex-wrap items-end gap-2 border-b border-line p-4">
           <select name="status" defaultValue={q.status} className={`${inputBase} w-auto`} aria-label="Status">
             <option value="open">Open plans</option>
             <option value="all">All</option>
@@ -101,7 +118,7 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
           <button className={btnClass("primary")}>Apply</button>
         </form>
         {plans.length === 0 ? (
-          <EmptyState title="No plans in this view">Propose a replacement from an asset&apos;s Finance &amp; replacement tab, or from the list below.</EmptyState>
+          <EmptyState title="No plans in this view">Propose a replacement from an asset&apos;s Finance tab, or from the list below.</EmptyState>
         ) : (
           <Table>
             <thead>
@@ -119,9 +136,7 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
                 <tr key={r.p.id} className={cx(sp.plan === r.p.id && "bg-brand-50")}>
                   <td className={`${td} tabular-nums`}>{r.p.plannedYear}{r.p.plannedYear < thisYear && ["proposed", "approved", "ordered", "deferred"].includes(r.p.status) && <div className="text-xs text-red-700">overdue</div>}</td>
                   <td className={td}>
-                    <Link href={`/assets/${r.p.assetId}?tab=finance`} className="font-mono text-xs text-brand-600 hover:underline">{r.assetCode}</Link>
-                    <div className="text-sm">{r.assetName}</div>
-                    <div className="text-xs text-muted">{r.locationLabel}</div>
+                    <AssetCell href={`/assets/${r.p.assetId}?tab=finance`} code={r.assetCode} name={r.assetName} note={r.locationLabel} />
                   </td>
                   <td className={`${td} max-w-md text-sm`}>
                     {r.p.justification}
@@ -131,7 +146,7 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
                       {r.p.budgetRef && ` · ${r.p.budgetRef}`}
                     </div>
                   </td>
-                  <td className={`${td} text-right tabular-nums`}>{full(r.p.actualCost ?? r.p.estimatedCost, r.p.currency)}</td>
+                  <td className={`${td} whitespace-nowrap text-right`}>{full(r.p.actualCost ?? r.p.estimatedCost, r.p.currency)}</td>
                   <td className={td}>
                     <div className="flex flex-wrap gap-1"><PlanStatusBadge v={r.p.status} /><PlanPriorityBadge v={r.p.priority} /></div>
                   </td>
@@ -143,7 +158,7 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
         )}
       </Card>
 
-      <Card title={`Assets the engine says to replace, with no plan (${cands.length}${cands.length === 30 ? "+" : ""})`} pad={false}>
+      <Card title={`Due for replacement, no plan yet (${cands.length}${cands.length === 30 ? "+" : ""})`} pad={false}>
         {cands.length === 0 ? (
           <EmptyState title="Every replace-or-plan asset has a plan">Assets the lifecycle engine recommends replacing appear here until someone proposes a plan.</EmptyState>
         ) : (
@@ -151,9 +166,10 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
             <thead>
               <tr>
                 <th className={th}>Asset</th>
+                <th className={th}>Criticality</th>
                 <th className={th}>Health</th>
-                <th className={th}>Engine year</th>
-                <th className={`${th} text-right`}>Replacement cost</th>
+                <th className={th}>Replace by</th>
+                {candCosts && <th className={`${th} text-right`}>Replacement cost</th>}
                 <th className={th}></th>
               </tr>
             </thead>
@@ -163,15 +179,16 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
                 return (
                   <tr key={c.id}>
                     <td className={td}>
-                      <Link href={`/assets/${c.id}?tab=finance`} className="font-mono text-xs text-brand-600 hover:underline">{c.assetCode}</Link>
-                      <div className="text-sm">{c.name}</div>
+                      <AssetCell href={`/assets/${c.id}?tab=finance`} code={c.assetCode} name={c.name} />
+                    </td>
+                    <td className={td}>
                       <CriticalityBadge v={c.criticality} />
                     </td>
                     <td className={td}>
                       <div className="flex items-center gap-2"><HealthPill h={c.health} /><RecBadge r={c.recommendation as Recommendation} /></div>
                     </td>
                     <td className={`${td} tabular-nums`}>{c.replacementYear ?? "—"}</td>
-                    <td className={`${td} text-right tabular-nums`}>{c.cost == null ? <span className="text-xs text-muted">No cost on the asset</span> : full(c.cost, c.currency)}</td>
+                    {candCosts && <td className={`${td} whitespace-nowrap text-right`}>{c.cost == null ? <span className="text-muted">Not recorded</span> : full(c.cost, c.currency)}</td>}
                     <td className={td}>
                       {canPropose && (
                         <PlanDialog

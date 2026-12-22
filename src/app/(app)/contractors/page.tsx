@@ -14,14 +14,16 @@ export default async function ContractorsPage({ searchParams }: { searchParams: 
   return (
     <>
       <PageHeader
-        title="Contractors and Service Providers"
+        title="Contractors"
         subtitle="Companies that work on your sites. Their staff see only the work orders given to them."
-        actions={actor.permissions.has("contractors:create") && <LinkButton variant="primary" href="/contractors/new">Add contractor</LinkButton>}
+        actions={
+          <>
+            <LinkButton variant="ghost" href={sp.all === "1" ? "/contractors" : "/contractors?all=1"}>{sp.all === "1" ? "Hide inactive" : "Show inactive"}</LinkButton>
+            {actor.permissions.has("contractors:create") && <LinkButton variant="primary" href="/contractors/new">Add contractor</LinkButton>}
+          </>
+        }
       />
       <Card pad={false}>
-        <div className="flex justify-end border-b border-line px-3 py-2 text-sm">
-          {sp.all === "1" ? <Link href="/contractors" className="text-brand-600">Hide inactive</Link> : <Link href="/contractors?all=1" className="text-brand-600">Show inactive</Link>}
-        </div>
         {rows.length === 0 ? (
           <EmptyState title="No contractors yet">Add the companies you give work to. Then link their staff to them under Users.</EmptyState>
         ) : (
@@ -39,13 +41,13 @@ export default async function ContractorsPage({ searchParams }: { searchParams: 
             <tbody>
               {rows.map((c) => (
                 <tr key={c.id}>
-                  <td className={td}>
-                    <Link href={`/contractors/${c.id}`} className="font-medium text-brand-600 hover:underline">{c.name}</Link>
-                    <div className="font-mono text-xs text-muted">{c.code}</div>
+                  <td className={`${td} min-w-48`}>
+                    <Link href={`/contractors/${c.id}`} className="font-semibold hover:text-brand-600">{c.name}</Link>
+                    <div className="font-mono text-[13px] text-muted">{c.code}</div>
                     {!c.active && <Badge tone="gray">Inactive</Badge>}
                   </td>
                   <td className={`${td} text-sm`}>{c.trades ?? "—"}</td>
-                  <td className={`${td} max-w-64 text-xs text-muted`}>{c.sites.length ? c.sites.map((s) => s.label.split(" › ").slice(-1)[0]).join(", ") : "Any site"}</td>
+                  <td className={`${td} max-w-64 text-[13px]`}>{c.sites.length ? c.sites.map((s) => s.label.split(" › ").slice(-1)[0]).join(", ") : "Any site"}</td>
                   <td className={`${td} space-y-1`}>
                     <div><ExpiryBadge date={c.tradeLicenceExpiry} what="Licence" /></div>
                     <div><ExpiryBadge date={c.insuranceExpiry} what="Insurance" /></div>

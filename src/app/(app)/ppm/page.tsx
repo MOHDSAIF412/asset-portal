@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { db } from "@/server/db";
+import { AssetCell } from "@/components/asset-cell";
 import { requireActor } from "@/server/request";
 import { ensurePpmGenerated, listSchedules, ppmStats, scheduleListSchema } from "@/server/services/ppm";
-import { Badge, btnClass, Card, cx, EmptyState, inputBase, PageHeader, Table, td, th } from "@/components/ui";
+import { Badge, btnClass, Card, EmptyState, inputBase, PageHeader, Stat, StatStrip, Table, td, th } from "@/components/ui";
 import { CriticalityBadge, WorkStatusBadge, workTypeLabel } from "@/components/status";
 import { daysBetween, formatDate, todayIso } from "@/lib/dates";
 
 export const metadata = { title: "PPM Schedules" };
 
-const pct = (x: number | null) => (x == null ? "—" : `${Math.round(x * 100)}%`);
+const pct = (x: number | null) => (x == null ? "–" : `${Math.round(x * 100)}%`);
 const WINDOWS = [
   ["overdue", "Overdue"],
   ["30", "Due in 30 days"],
@@ -26,25 +27,21 @@ export default async function PpmPage({ searchParams }: { searchParams: Promise<
   const today = todayIso();
   return (
     <>
-      <PageHeader title="PPM Schedules" subtitle="Planned maintenance for maintainable assets. Work orders are raised automatically before each due date." />
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <PageHeader title="PPM schedules" subtitle="Work orders are raised automatically before each due date." />
+      <StatStrip>
         {(
           [
             ["Active schedules", stats.active, ""],
-            ["Overdue", stats.overdue, stats.overdue ? "text-red-700" : ""],
+            ["Overdue", stats.overdue, stats.overdue ? "alert" : ""],
             ["Due in 30 days", stats.due30, ""],
             ["Completed, last 12 months", `${pct(stats.compliance)}`, ""],
           ] as const
         ).map(([k, v, tone]) => (
-          <div key={k} className="rounded-lg border border-line bg-white px-3 py-2">
-            <p className="text-xs text-muted">{k}</p>
-            <p className={cx("text-xl font-semibold tabular-nums", tone)}>{v}</p>
-            {k.startsWith("Completed") && <p className="text-xs text-muted">{stats.done12} of {stats.due12} PPM visits due · {pct(stats.onTimeRate)} on time</p>}
-          </div>
+          <Stat key={k} label={k} value={v} alert={tone === "alert"} note={k.startsWith("Completed") && stats.due12 ? `${stats.done12} of ${stats.due12} visits, ${pct(stats.onTimeRate)} on time` : k.startsWith("Completed") && !stats.due12 ? "No PPM due yet" : undefined} />
         ))}
-      </div>
+      </StatStrip>
       <Card pad={false}>
-        <form className="flex flex-wrap items-end gap-2 border-b border-line p-3">
+        <form className="flex flex-wrap items-end gap-2 border-b border-line p-4">
           <select name="due" defaultValue={q.due} className={`${inputBase} w-auto`} aria-label="Show">
             {WINDOWS.map(([k, l]) => (
               <option key={k} value={k}>{l}</option>
@@ -62,6 +59,7 @@ export default async function PpmPage({ searchParams }: { searchParams: Promise<
                 <th className={th}>Next due</th>
                 <th className={th}>Schedule</th>
                 <th className={th}>Asset</th>
+                <th className={th}>Criticality</th>
                 <th className={th}>Who</th>
                 <th className={th}>Work order</th>
               </tr>
@@ -75,21 +73,22 @@ export default async function PpmPage({ searchParams }: { searchParams: Promise<
                       <div className="tabular-nums">{formatDate(r.s.nextDueOn)}</div>
                       {!r.s.active ? <Badge tone="gray">Paused</Badge> : r.overdue ? <Badge tone="red">{-d} days overdue</Badge> : <span className="text-xs text-muted">in {d} days</span>}
                     </td>
-                    <td className={td}>
+                    <td className={`${td} min-w-44`}>
                       <div className="font-medium">{r.s.title}</div>
-                      <div className="text-xs text-muted">{r.s.frequency} · {workTypeLabel(r.s.workType)}</div>
+                      <div className="text-[13px] text-muted">{r.s.frequency} · {workTypeLabel(r.s.workType)}</div>
                       {!r.s.active && r.s.pausedReason && <div className="text-xs text-amber-800">{r.s.pausedReason}</div>}
                     </td>
                     <td className={td}>
-                      <Link href={`/assets/${r.s.assetId}?tab=maintenance`} className="font-mono text-xs text-brand-600 hover:underline">{r.assetCode}</Link>
-                      <div className="text-sm">{r.assetName}</div>
+                      <AssetCell href={`/assets/${r.s.assetId}?tab=maintenance`} code={r.assetCode} name={r.assetName} />
+                    </td>
+                    <td className={td}>
                       <CriticalityBadge v={r.criticality} />
                     </td>
-                    <td className={`${td} text-xs`}>{r.contractorName ?? "In-house"}</td>
+                    <td className={td}>{r.contractorName ?? "In-house"}</td>
                     <td className={td}>
                       {r.openWorkOrder ? (
                         <Link href={`/work-orders/${r.openWorkOrder.id}`} className="inline-flex items-center gap-2 text-sm text-brand-600 hover:underline">
-                          <span className="font-mono text-xs">{r.openWorkOrder.woNumber}</span>
+                          <span className="whitespace-nowrap font-mono text-[13px]">{r.openWorkOrder.woNumber}</span>
                           <WorkStatusBadge v={r.openWorkOrder.status} />
                         </Link>
                       ) : (

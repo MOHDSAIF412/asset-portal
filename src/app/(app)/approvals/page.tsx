@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { db } from "@/server/db";
+import { AssetCell } from "@/components/asset-cell";
 import { requireActor } from "@/server/request";
 import { approvalInbox, canSeeApprovals } from "@/server/services/approvals";
 import { Badge, Card, EmptyState, PageHeader, Table, td, th } from "@/components/ui";
@@ -18,16 +19,24 @@ export default async function ApprovalsPage() {
   const actor = await requireActor();
   if (!canSeeApprovals(actor)) redirect("/forbidden");
   const box = await approvalInbox(db, actor);
+  const queues = {
+    workOrders: actor.permissions.has("maintenance:approve") && box.workOrders.length > 0,
+    events: actor.permissions.has("lifecycle:approve") && box.events.length > 0,
+    plans: actor.permissions.has("replacement:approve") && box.plans.length > 0,
+    disposals: actor.permissions.has("disposal:approve") && box.disposals.length > 0,
+  };
   return (
     <>
-      <PageHeader title="Approvals" subtitle="Completed work waiting for verification, replacement plans, disposals, and lifecycle events that need a second person's approval." />
+      <PageHeader title="Approvals" subtitle="Everything that needs a second person to check it." />
+      {!Object.values(queues).some(Boolean) && (
+        <Card pad={false}>
+          <EmptyState title="Nothing waiting for you">Completed work orders, disposals, replacement plans and permanent decommissioning appear here until a second person approves them.</EmptyState>
+        </Card>
+      )}
       <div className="space-y-4">
-        {actor.permissions.has("maintenance:approve") && (
+        {queues.workOrders && (
           <Card title={`Work orders to verify (${box.workOrders.length})`} pad={false}>
-            {box.workOrders.length === 0 ? (
-              <EmptyState title="Nothing waiting">Completed work orders appear here until someone verifies them.</EmptyState>
-            ) : (
-              <Table>
+            <Table>
                 <thead>
                   <tr>
                     <th className={th}>WO</th>
@@ -47,8 +56,8 @@ export default async function ApprovalsPage() {
                         <div className="text-xs text-muted">{workTypeLabel(w.wo.workType)}</div>
                       </td>
                       <td className={td}>
-                        <span className="font-mono text-xs">{w.assetCode}</span>
-                        <div className="text-xs text-muted">{w.assetName}</div>
+                        <div>{w.assetName}</div>
+                        <div className="font-mono text-[13px] text-muted">{w.assetCode}</div>
                       </td>
                       <td className={`${td} text-sm`}>{formatDate(w.wo.completedOn)}<div className="text-xs text-muted">{w.completedByName}</div></td>
                       <td className={`${td} tabular-nums`}>{money(w.wo.totalCost, w.wo.currency)}</td>
@@ -57,15 +66,11 @@ export default async function ApprovalsPage() {
                   ))}
                 </tbody>
               </Table>
-            )}
           </Card>
         )}
-        {actor.permissions.has("lifecycle:approve") && (
+        {queues.events && (
           <Card title={`Lifecycle events to approve (${box.events.length})`} pad={false}>
-            {box.events.length === 0 ? (
-              <EmptyState title="Nothing waiting">Disposal, replacement and permanent decommissioning need a second person&apos;s approval.</EmptyState>
-            ) : (
-              <Table>
+            <Table>
                 <thead>
                   <tr>
                     <th className={th}>Event</th>
@@ -82,8 +87,7 @@ export default async function ApprovalsPage() {
                         <div className="text-xs text-muted">{e.e.description}</div>
                       </td>
                       <td className={td}>
-                        <Link href={`/assets/${e.e.assetId}?tab=lifecycle`} className="font-mono text-xs text-brand-600 hover:underline">{e.assetCode}</Link>
-                        <div className="text-xs text-muted">{e.assetName}</div>
+                        <AssetCell href={`/assets/${e.e.assetId}?tab=lifecycle`} code={e.assetCode} name={e.assetName} />
                       </td>
                       <td className={`${td} text-sm`}>{formatDate(e.e.eventDate)}<div className="text-xs text-muted">{e.recordedByName}</div></td>
                       <td className={td}>{e.own ? <Badge tone="gray">You recorded it</Badge> : <ApproveEventButton eventId={e.e.id} assetId={e.e.assetId} />}</td>
@@ -91,15 +95,11 @@ export default async function ApprovalsPage() {
                   ))}
                 </tbody>
               </Table>
-            )}
           </Card>
         )}
-        {actor.permissions.has("replacement:approve") && (
+        {queues.plans && (
           <Card title={`Replacement plans to approve (${box.plans.length})`} pad={false}>
-            {box.plans.length === 0 ? (
-              <EmptyState title="Nothing waiting">Proposed and deferred replacement plans appear here.</EmptyState>
-            ) : (
-              <Table>
+            <Table>
                 <thead>
                   <tr>
                     <th className={th}>Year</th>
@@ -117,8 +117,7 @@ export default async function ApprovalsPage() {
                         <div className="mt-1 flex gap-1"><PlanStatusBadge v={x.p.status} /><PlanPriorityBadge v={x.p.priority} /></div>
                       </td>
                       <td className={td}>
-                        <Link href={`/assets/${x.p.assetId}?tab=finance`} className="font-mono text-xs text-brand-600 hover:underline">{x.assetCode}</Link>
-                        <div className="text-xs text-muted">{x.assetName}</div>
+                        <AssetCell href={`/assets/${x.p.assetId}?tab=finance`} code={x.assetCode} name={x.assetName} />
                       </td>
                       <td className={`${td} text-sm`}>{x.p.justification}<div className="text-xs text-muted">{x.byName}</div></td>
                       <td className={`${td} tabular-nums`}>{money(x.p.estimatedCost, x.p.currency)}</td>
@@ -127,15 +126,11 @@ export default async function ApprovalsPage() {
                   ))}
                 </tbody>
               </Table>
-            )}
           </Card>
         )}
-        {actor.permissions.has("disposal:approve") && (
+        {queues.disposals && (
           <Card title={`Disposals to approve (${box.disposals.length})`} pad={false}>
-            {box.disposals.length === 0 ? (
-              <EmptyState title="Nothing waiting">Disposal requests appear here until someone approves or rejects them.</EmptyState>
-            ) : (
-              <Table>
+            <Table>
                 <thead>
                   <tr>
                     <th className={th}>Asset</th>
@@ -148,8 +143,8 @@ export default async function ApprovalsPage() {
                   {box.disposals.map((x) => (
                     <tr key={x.d.id}>
                       <td className={td}>
-                        <span className="font-mono text-xs">{x.assetCode}</span>
-                        <div className="text-xs text-muted">{x.assetName}</div>
+                        <div>{x.assetName}</div>
+                        <div className="font-mono text-[13px] text-muted">{x.assetCode}</div>
                       </td>
                       <td className={`${td} text-sm`}>
                         {DISPOSAL_REASON[x.d.reason]} · {DISPOSAL_METHOD[x.d.method]}
@@ -161,7 +156,6 @@ export default async function ApprovalsPage() {
                   ))}
                 </tbody>
               </Table>
-            )}
           </Card>
         )}
       </div>
