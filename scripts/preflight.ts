@@ -23,6 +23,23 @@ export function checkSeedEnv(env = process.env) {
     ]);
 }
 
+/** Extra checks when the portal is reachable from the internet (docker-compose.online.yml sets PORTAL_ONLINE). */
+export function onlineProblems(env: Record<string, string | undefined> = process.env): string[] {
+  if (env.PORTAL_ONLINE !== "true") return [];
+  const out: string[] = [];
+  const domain = env.PORTAL_DOMAIN ?? "";
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(domain)) out.push("PORTAL_DOMAIN must be only the name, like portal.example.com (no https://, no slash).");
+  if ((env.APP_SECRET ?? "").length < 32) out.push("APP_SECRET must be at least 32 characters. Two-factor sign-in needs it.");
+  if (env.COOKIE_SECURE !== "true") out.push("COOKIE_SECURE must be true.");
+  if (!env.APP_URL?.startsWith("https://")) out.push("APP_URL must start with https://.");
+  if (env.SEED_DEMO_DATA === "true") out.push("SEED_DEMO_DATA must be false: demo assets don't belong in the live register.");
+  return out;
+}
+export function checkOnlineEnv() {
+  const problems = onlineProblems();
+  if (problems.length) fail("These settings are not safe for an online portal", [...problems, "Fix .env, then start it again. Nothing was changed."]);
+}
+
 /** Turns common PostgreSQL connection failures into a sentence and a fix. */
 export function explainDbError(e: unknown): never {
   const err = e as { code?: string; message?: string; cause?: { code?: string } };
