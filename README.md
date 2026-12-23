@@ -21,6 +21,9 @@ The `migrate` service applies migrations and seeds the organisation, the default
 hierarchy, the 10 starter roles and the first super administrator, then exits. The admin must change
 their password at first sign-in. The database is not published to the host.
 
+**To put it on the internet** (HTTPS, own address, phones), follow [docs/GO-ONLINE.md](docs/GO-ONLINE.md). Don't just
+open port 3000 to the outside: that sends passwords unencrypted.
+
 ### Troubleshooting first start
 
 Run `docker compose logs migrate` to see why the app did not start. The `migrate` step checks
@@ -157,6 +160,7 @@ Approvals inbox.
 - scrypt password hashing (Node `crypto`, N=32768, r=8, p=3), parameters stored per hash.
 - Server-side sessions: random 256-bit token in an httpOnly, SameSite=Lax cookie; only its SHA-256 is
   stored. 12 h idle timeout, 7 day absolute limit. Deactivation and password resets kill sessions.
+- 30 failed sign-ins from one network address within 15 minutes block sign-in from that address until the window ends.
 - 5 failed attempts lock the account for 15 minutes. Unknown users and wrong passwords get the same answer.
 - Permissions are (module × action) per role, stored in the database, loaded on every request.
   Users can be limited to any set of locations (and everything beneath them). Out-of-scope records

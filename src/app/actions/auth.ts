@@ -6,6 +6,7 @@ import { authenticate, revokeSession } from "@/server/auth/core";
 import { completeMfaLogin } from "@/server/services/mfa";
 import { requestPasswordReset } from "@/server/services/password-reset";
 import { audit } from "@/server/audit";
+import { IP_WINDOW_MINUTES, loginThrottle } from "@/server/auth/throttle";
 import { clearMfaCookie, clearSessionCookie, clientIp, getMfaCookie, getSessionToken, requireActor, runTx, setMfaCookie, setSessionCookie, type ActionState } from "@/server/request";
 import { changeOwnPassword, completeTokenPassword } from "@/server/services/users";
 import { findUserByIdentifier } from "@/server/auth/core";
@@ -15,7 +16,9 @@ export async function loginAction(_: ActionState, form: FormData): Promise<Actio
   const password = String(form.get("password") ?? "");
   if (!identifier || !password) return { error: "Enter your User ID and password" };
   const ip = await clientIp();
+  if (!loginThrottle.take(ip)) return { error: `Too many failed sign-ins from this network. Wait ${IP_WINDOW_MINUTES} minutes and try again.` };
   const r = await authenticate(db, { identifier, password, ip, userAgent: (await headers()).get("user-agent") });
+  if (r.ok) loginThrottle.refund(ip);
   const u = await findUserByIdentifier(db, identifier);
   await audit(db, u ? { userId: u.id, orgId: u.orgId } : null, {
     action: r.ok ? (r.mfa ? "auth.password_ok_mfa_pending" : "auth.login") : `auth.login_failed.${r.reason}`,
