@@ -11,11 +11,11 @@ about an hour. To pay nothing, start with the free version below. Don't use a se
 This costs nothing if you stay inside the free limits, and the data can stay in the UAE. Limits as of December 2026.
 
 1. Sign up at oracle.com/cloud/free. A real credit or debit card is needed to prove who you are (prepaid and
-   virtual cards are refused); a temporary hold may appear. **Choose UAE East (Dubai) as the home region.**
+   virtual cards are refused); a temporary hold may appear. **Choose a UAE home region: UAE East (Dubai) or UAE Central (Abu Dhabi).**
    Free servers only exist in the home region.
 2. Create an instance: image Ubuntu 24.04, shape `VM.Standard.A1.Flex` with 2 OCPUs and 12 GB memory (the whole
    free allowance), your SSH key, a public IPv4 address. If Oracle answers "Out of host capacity", the free
-   servers in Dubai are taken for now: try again later.
+   servers in that region are taken for now: try again later.
 3. In the instance's subnet > Security list, add ingress rules from `0.0.0.0/0` for TCP 80 and TCP 443.
 4. At duckdns.org sign in, create a name and enter the server's public IP. Your address is `your-name.duckdns.org`.
    Use it as `portal.example.com` below, and continue at step 3.
