@@ -2,9 +2,10 @@ import { db } from "@/server/db";
 import { AssetCell } from "@/components/asset-cell";
 import { requireActor } from "@/server/request";
 import { dueInspections } from "@/server/services/inspections";
-import { Badge, btnClass, Card, inputBase, PageHeader, Table, td, th } from "@/components/ui";
-import { CriticalityBadge } from "@/components/status";
+import { Badge, Card, PageHeader, Table, td, th } from "@/components/ui";
 import { INSPECTION_RESULT, INSPECTION_TYPE } from "@/lib/domain";
+import { FilterBar, filterSelect } from "@/components/filter-bar";
+import { Place } from "@/components/place";
 import { daysBetween, formatDate, todayIso } from "@/lib/dates";
 
 export const metadata = { title: "Inspections" };
@@ -20,24 +21,23 @@ export default async function InspectionsDue({ searchParams }: { searchParams: P
     <>
       <PageHeader title="Inspections" subtitle={`${overdue} overdue · ${rows.length - overdue} due in the next ${days} days`} />
       <Card pad={false}>
-        <form className="flex flex-wrap items-end gap-2 border-b border-line p-4">
-          <select name="type" defaultValue={sp.type ?? ""} className={`${inputBase} w-auto`} aria-label="Inspection type">
+        <FilterBar>
+          <select name="type" defaultValue={sp.type ?? ""} className={filterSelect} aria-label="Inspection type">
             <option value="">All types</option>
             {Object.entries(INSPECTION_TYPE).map(([k, l]) => (
               <option key={k} value={k}>{l}</option>
             ))}
           </select>
-          <select name="days" defaultValue={String(days)} className={`${inputBase} w-auto`} aria-label="Look ahead">
+          <select name="days" defaultValue={String(days)} className={filterSelect} aria-label="Look ahead">
             {[30, 60, 90, 180].map((d) => (
               <option key={d} value={d}>Next {d} days</option>
             ))}
           </select>
-          <button className={btnClass("primary")}>Apply</button>
-        </form>
+        </FilterBar>
         {rows.length === 0 ? (
           <p className="p-5 text-sm text-muted">Nothing due. Inspections appear here once one has been recorded with a next due date.</p>
         ) : (
-          <Table>
+          <Table stack>
             <thead>
               <tr>
                 <th className={th}>Due</th>
@@ -45,7 +45,6 @@ export default async function InspectionsDue({ searchParams }: { searchParams: P
                 <th className={th}>Type</th>
                 <th className={th}>Last result</th>
                 <th className={th}>Location</th>
-                <th className={th}>Criticality</th>
               </tr>
             </thead>
             <tbody>
@@ -58,15 +57,14 @@ export default async function InspectionsDue({ searchParams }: { searchParams: P
                       {r.overdue ? <Badge tone="red">{-d} days overdue</Badge> : <span className="text-xs text-muted">in {d} days</span>}
                     </td>
                     <td className={td}>
-                      <AssetCell href={`/assets/${r.assetId}?tab=inspections`} code={r.assetCode} name={r.name} />
+                      <AssetCell href={`/assets/${r.assetId}?tab=inspections`} code={r.assetCode} name={r.name} criticality={r.criticality} />
                     </td>
-                    <td className={td}>{INSPECTION_TYPE[r.inspectionType]}</td>
-                    <td className={td}>
-                      {INSPECTION_RESULT[r.result]}
+                    <td className={`${td} whitespace-nowrap`} data-label="Type">{INSPECTION_TYPE[r.inspectionType]}</td>
+                    <td className={`${td} min-w-32`} data-label="Last result">
+                      <span className={r.result === "fail" ? "font-semibold text-red-700" : undefined}>{INSPECTION_RESULT[r.result]}</span>
                       <div className="text-[13px] text-muted">{formatDate(r.inspectedOn)}{r.company ? `, ${r.company}` : ""}</div>
                     </td>
-                    <td className={`${td} max-w-64 text-[13px] text-muted`}>{r.locationLabel.split(" › ").slice(2).join(" › ") || r.locationLabel}</td>
-                    <td className={td}><CriticalityBadge v={r.criticality} /></td>
+                    <td className={`${td} max-w-60`}><Place label={r.locationLabel} /></td>
                   </tr>
                 );
               })}

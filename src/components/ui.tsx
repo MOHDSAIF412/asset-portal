@@ -134,10 +134,14 @@ export function Field({ label, htmlFor, error, hint, required, children, classNa
   );
 }
 
-export function Table({ children }: { children: ReactNode }) {
+/**
+ * `stack` turns each row into a small card on phones, so nothing is hidden off to the side.
+ * Give a cell a data-label to print its heading in front of it there; the naming cell needs none.
+ */
+export function Table({ children, stack, className }: { children: ReactNode; stack?: boolean; className?: string }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm [&>tbody:last-child>tr:last-child>td]:border-b-0 [&>tbody>tr]:transition-colors [&>tbody>tr:hover]:bg-slate-50">{children}</table>
+      <table className={cx(className, stack && "stack-table", "w-full text-sm [&>tbody:last-child>tr:last-child>td]:border-b-0 [&>tbody>tr]:transition-colors [&>tbody>tr:hover]:bg-slate-50")}>{children}</table>
     </div>
   );
 }

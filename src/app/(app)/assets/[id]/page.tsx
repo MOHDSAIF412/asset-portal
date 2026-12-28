@@ -8,15 +8,17 @@ import { Alert, Badge, Card, DL, LinkButton, PageHeader, Stat, StatStrip, Table,
 import { ClassBadge, ConditionBadge, CriticalityBadge, OpStatus, StageBadge } from "@/components/status";
 import { AddEventForm, ApproveEventButton, ArchiveButton } from "@/components/asset-actions";
 import { ASSESSMENT_METHOD, DOCUMENT_KIND, ENVIRONMENT, INSPECTION_RESULT, INSPECTION_TYPE, LIFECYCLE_EVENT, MAINTENANCE_STRATEGY, OWNERSHIP, WARRANTY_CLAIM_STATUS, label } from "@/lib/domain";
-import { formatAge, formatDate, todayIso } from "@/lib/dates";
+import { ageStart, formatAge, formatDate, todayIso } from "@/lib/dates";
 import { CONDITION_GRADE_LABEL, RECOMMENDATION_LABEL, STAGE_LABEL } from "@/lib/engine";
-import { getEvaluation } from "@/server/services/lifecycle";
+import { getEvaluation, loadEngineSettings } from "@/server/services/lifecycle";
 import { listAssessments } from "@/server/services/condition";
 import { listInspections } from "@/server/services/inspections";
 import { ACCEPT_ATTR, ACCEPTED_FILES, listDocuments } from "@/server/services/documents";
 import { listWarranties } from "@/server/services/warranties";
 import { HealthRing, REC_TONE, healthHex } from "@/components/health";
 import { REC_COLOR } from "@/components/lifecycle-charts";
+import { canDrawLife, LifeLine } from "@/components/life-line";
+import { placeParts } from "@/components/place";
 import { tabClass } from "@/components/tab-class";
 import {
   ArchiveDocumentButton,
@@ -64,6 +66,7 @@ const CLAIM_TONE = { open: "blue", accepted: "green", rejected: "red", closed: "
 const money = (v: number | null, cur: string) => (v == null ? null : `${cur} ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const dt = (d: Date) => d.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Dubai" });
 const BASIS = { commissioning: "commissioning date", in_service: "in-service date", installation: "installation date", acquisition: "acquisition date" };
+const STARTED = { commissioning: "Commissioned", in_service: "In service", installation: "Installed", acquisition: "Acquired" };
 const WARRANTY = { none: ["No warranty recorded", "gray"], not_started: ["Not started", "blue"], active: ["Active", "green"], expiring: ["Expires within 90 days", "amber"], expired: ["Expired", "red"] } as const;
 
 export default async function AssetProfile({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; saved?: string }> }) {
@@ -83,6 +86,9 @@ export default async function AssetProfile({ params, searchParams }: { params: P
   const today = todayIso();
   const can = (perm: string) => actor.permissions.has(perm as never) && !a.archivedAt;
   const ev = tab === "overview" && actor.permissions.has("lifecycle:view") ? await getEvaluation(db, a.id) : null;
+  const started = ageStart(a);
+  const lifeDrawn = Boolean(ev && ev.recommendation !== "retired" && canDrawLife(started?.date, today, ev.adjustedLifeYears));
+  const planAt = lifeDrawn ? (await loadEngineSettings(db, actor.orgId)).thresholds.planLifePct / 100 : 1;
   const assessments = tab === "condition" ? await listAssessments(db, actor, a.id) : [];
   const insp = tab === "inspections" || tab === "documents" ? (actor.permissions.has("inspections:view") ? await listInspections(db, actor, a.id) : []) : [];
   const docs = tab === "documents" ? await listDocuments(db, actor, a.id) : [];
@@ -115,7 +121,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
             {a.isCriticalEquipment && <Badge tone="red">Critical equipment</Badge>}
           </span>
         }
-        subtitle={p.locationLabel}
+        subtitle={<span title={p.locationLabel}>{placeParts(p.locationLabel).join(" › ")}</span>}
         actions={
           <>
             {actor.permissions.has("assets:edit") && !a.archivedAt && <LinkButton href={`/assets/${a.id}/edit`}>Edit</LinkButton>}
@@ -153,13 +159,27 @@ export default async function AssetProfile({ params, searchParams }: { params: P
         <div className="grid gap-5 lg:grid-cols-3">
           {ev && (
             <Card title="Lifecycle assessment" className="lg:col-span-3">
+              {lifeDrawn && (
+                <div className="mb-6 border-b border-line pb-5">
+                  <LifeLine
+                    start={started!.date}
+                    startLabel={STARTED[started!.basis]}
+                    lifeLabel={ev.environmentFactor === 1 ? "Design life" : "Adjusted life"}
+                    today={today}
+                    lifeYears={ev.adjustedLifeYears!}
+                    planAt={planAt}
+                    replaceYear={ev.replacementYear}
+                    breakdowns={p.events.filter((e) => e.eventType === "breakdown_reported" && e.eventDate >= started!.date && e.eventDate <= today).map((e) => ({ date: e.eventDate, label: e.description }))}
+                  />
+                </div>
+              )}
               <div className="flex flex-col gap-6 md:flex-row md:gap-10">
                 <div className="flex shrink-0 items-center gap-4 md:w-44 md:flex-col md:items-start">
                   <HealthRing h={ev.health} size={112} caption="health" />
                   <div>
                     <Badge tone={REC_TONE[ev.recommendation]}>{RECOMMENDATION_LABEL[ev.recommendation]}</Badge>
                     <p className="mt-1 text-sm text-muted">{STAGE_LABEL[ev.stage]}</p>
-                    {ev.replacementYear && ev.recommendation !== "retired" && <p className="mt-1 text-sm">Replace by <strong>{ev.replacementYear}</strong></p>}
+                    {!lifeDrawn && ev.replacementYear && ev.recommendation !== "retired" && <p className="mt-1 text-sm">Replace by <strong>{ev.replacementYear}</strong></p>}
                   </div>
                 </div>
                 <ul className="shrink-0 space-y-3 md:w-52" aria-label="What the score is made of">
@@ -186,7 +206,8 @@ export default async function AssetProfile({ params, searchParams }: { params: P
                     <ul className="flex flex-wrap gap-1.5">
                       {ev.flags.map((f) => (
                         <li key={f}>
-                          <Badge tone="amber">{f}</Badge>
+                          {/* Being under warranty is good news; every other flag asks for something. */}
+                          <Badge tone={f.startsWith("Under warranty") ? "gray" : "amber"}>{f}</Badge>
                         </li>
                       ))}
                     </ul>
@@ -197,7 +218,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
                       ["Life used", ev.lifeUsed != null ? `${Math.round(ev.lifeUsed * 100)}% of ${ev.adjustedLifeYears} years` : "Unknown"],
                       ["Remaining life (est.)", ev.remainingLifeYears != null ? `${ev.remainingLifeYears} years` : "Unknown"],
                       ["Environment", `${label(ENVIRONMENT, a.environment)} (×${ev.environmentFactor})`],
-                      ["PPM compliance (12 months)", ev.ppm && !ev.ppm.recorded ? "No data yet" : ev.ppm ? `${ev.ppm.done12} of ${ev.ppm.expected12} (${Math.round(ev.ppm.compliance * 100)}%)` : "Not applicable"],
+                      ["PPM compliance (12 months)", ev.ppm && !ev.ppm.recorded ? "No data yet" : ev.ppm ? `${Math.round(ev.ppm.compliance * 100)}% (${ev.ppm.done12} done, ${ev.ppm.expected12} due)` : "Not applicable"],
                       ["Breakdowns (12 months)", String(ev.breakdowns12)],
                     ]}
                   />
@@ -221,7 +242,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
                 })()],
                 ["Last condition assessment", lastOf("condition_assessed") ? formatDate(lastOf("condition_assessed")) : "None recorded"],
                 ["Last inspection", lastOf("inspection_recorded") ? formatDate(lastOf("inspection_recorded")) : "None recorded"],
-                ["Next PPM", a.maintenanceClass === "non_maintainable" ? "Not applicable" : nextPpm ? `${formatDate(nextPpm.s.nextDueOn)} (${nextPpm.s.title})` : actor.permissions.has("ppm:view") ? "No active PPM schedule" : null],
+                ["Next PPM", a.maintenanceClass === "non_maintainable" ? "Not applicable" : nextPpm ? formatDate(nextPpm.s.nextDueOn) : actor.permissions.has("ppm:view") ? "No active PPM schedule" : null],
                 ["Maintenance strategy", label(MAINTENANCE_STRATEGY, a.maintenanceStrategy)],
               ]}
             />

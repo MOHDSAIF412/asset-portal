@@ -8,6 +8,7 @@ import { listCategories } from "@/server/services/categories";
 import { AppError } from "@/server/errors";
 import { Alert, Card, EmptyState, LinkButton, PageHeader, Table, btnClass, cx, inputBase, td, th } from "@/components/ui";
 import { CONDITION, CRITICALITY, WORK_STATUS, WORK_TYPE } from "@/lib/domain";
+import { shortPlace } from "@/components/place";
 import { formatDate } from "@/lib/dates";
 
 type SP = Record<string, string | string[] | undefined>;
@@ -83,9 +84,9 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   };
   const sortHref = (k: string) => `/reports/${key}?${qs({ sort: k, dir: f.sort === k && f.dir !== "desc" ? "desc" : "asc" })}`;
   const sel = (name: string, label: string, opts: [string, string][], value?: string) => (
-    <label className="text-xs text-muted">
+    <label className="text-[13px] text-muted">
       {label}
-      <select name={name} defaultValue={value ?? ""} className={`${inputBase} mt-1 w-auto max-w-56`}>
+      <select name={name} defaultValue={value ?? ""} className={`${inputBase} mt-1 w-full sm:w-auto sm:max-w-56`}>
         <option value="">All</option>
         {opts.map(([v, l]) => (
           <option key={v} value={v}>{l}</option>
@@ -112,16 +113,16 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         }
       />
       <Card pad={false}>
-        <form className="flex flex-wrap items-end gap-3 border-b border-line p-4">
+        <form className="grid grid-cols-2 items-end gap-3 border-b border-line p-4 sm:flex sm:flex-wrap">
           {def.range && (
             <>
-              <label className="text-xs text-muted">
+              <label className="text-[13px] text-muted">
                 {def.range.label}
-                <input type="date" name="from" defaultValue={f.from} className={`${inputBase} mt-1 w-auto`} />
+                <input type="date" name="from" defaultValue={f.from} className={`${inputBase} mt-1 w-full sm:w-auto`} />
               </label>
-              <label className="text-xs text-muted">
+              <label className="text-[13px] text-muted">
                 and
-                <input type="date" name="to" defaultValue={f.to} className={`${inputBase} mt-1 w-auto`} />
+                <input type="date" name="to" defaultValue={f.to} className={`${inputBase} mt-1 w-full sm:w-auto`} />
               </label>
             </>
           )}
@@ -132,14 +133,14 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           {has("condition") && sel("condition", "Condition", Object.entries(CONDITION), f.condition)}
           {has("criticality") && sel("criticality", "Criticality", Object.entries(CRITICALITY), f.criticality)}
           {has("maintenanceClass") && sel("maintenanceClass", "Class", [["maintainable", "Maintainable"], ["non_maintainable", "Non-maintainable"]], f.maintenanceClass)}
-          <label className="text-xs text-muted">
+          <label className="text-[13px] text-muted max-sm:col-span-2">
             Search
-            <input name="q" defaultValue={f.q} placeholder="Asset code, name, serial" className={`${inputBase} mt-1 w-56`} />
+            <input name="q" defaultValue={f.q} placeholder="Asset code, name, serial" className={`${inputBase} mt-1 w-full sm:w-56`} />
           </label>
           <button className={btnClass("primary")}>Run</button>
-          <Link href={`/reports/${key}`} className="pb-1.5 text-sm text-muted hover:text-brand-600">Reset</Link>
+          <Link href={`/reports/${key}`} className={btnClass("ghost")}>Reset</Link>
         </form>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-sm text-muted">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-sm text-muted">
           <span>
             <span className="font-semibold text-ink tabular-nums">{r.rows.length.toLocaleString()}</span> row{r.rows.length === 1 ? "" : "s"}
             {def.range && ` · ${formatDate(f.from)} to ${formatDate(f.to)}`}
@@ -150,7 +151,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         {r.rows.length === 0 ? (
           <EmptyState title="Nothing matches">Widen the period or clear a filter.</EmptyState>
         ) : (
-          <Table>
+          <Table stack>
             <thead>
               <tr>
                 {def.columns.map((c) => (
@@ -169,9 +170,17 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
                   {def.columns.map((c) => {
                     const href = c.key === "woNumber" && row._wo ? `/work-orders/${row._wo}` : c.key === "assetCode" ? drill(row) : null;
                     return (
-                      <td key={c.key} className={cx(td, "text-sm", c.kind && c.kind !== "date" && "text-right tabular-nums", c.key === "location" && "text-xs text-muted")}>
+                      <td
+                        key={c.key}
+                        // On phones the first column heads the card, the rest carry their heading, and blanks are left out.
+                        data-label={c === def.columns[0] ? undefined : c.label}
+                        data-blank={row[c.key] == null || row[c.key] === "" ? "" : undefined}
+                        className={cx(td, c.kind && c.kind !== "date" && "text-right", c.kind === "date" && "whitespace-nowrap", c.key === "assetName" && "min-w-40", c.key === "location" && "min-w-44 text-[13px] text-muted")}
+                      >
                         {href ? (
-                          <Link href={href} className="font-mono text-xs text-brand-600 hover:underline">{fmt(row[c.key], c)}</Link>
+                          <Link href={href} className="whitespace-nowrap font-mono text-[13px] text-brand-600 hover:underline">{fmt(row[c.key], c)}</Link>
+                        ) : c.key === "location" ? (
+                          <span title={String(row[c.key] ?? "")}>{shortPlace(fmt(row[c.key], c))}</span>
                         ) : (
                           fmt(row[c.key], c)
                         )}
@@ -185,7 +194,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
               <tfoot>
                 <tr className="bg-slate-50 font-semibold">
                   {def.columns.map((c, i) => (
-                    <td key={c.key} className={cx(td, "text-sm", c.kind && c.kind !== "date" && "text-right tabular-nums")}>
+                    <td key={c.key} data-label={i === 0 ? undefined : c.label} className={cx(td, c.kind && c.kind !== "date" && "text-right tabular-nums")}>
                       {i === 0 ? "Total" : c.key in r.totals! ? fmt(r.totals![c.key], c) : ""}
                     </td>
                   ))}
