@@ -20,21 +20,21 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     <>
       <PageHeader title="Audit log" subtitle="Entries cannot be edited or deleted." />
       <Card pad={false}>
-        <form className="grid gap-2 border-b border-line p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_auto]">
-          <input name="q" defaultValue={sp.q} placeholder="Search summary or action" className={inputClass} aria-label="Search" />
-          <select name="entityType" defaultValue={sp.entityType ?? ""} className={inputClass} aria-label="Record type">
+        <form className="grid grid-cols-2 gap-2 border-b border-line p-4 lg:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_auto]">
+          <input name="q" defaultValue={sp.q} placeholder="Search summary or action" className={`${inputClass} max-sm:col-span-2`} aria-label="Search" />
+          <select name="entityType" defaultValue={sp.entityType ?? ""} className={`${inputClass} max-sm:col-span-2`} aria-label="Record type">
             <option value="">All record types</option>
             {ENTITIES.map((e) => <option key={e} value={e}>{e.replace("_", " ")}</option>)}
           </select>
           <input type="date" name="from" defaultValue={sp.from} className={inputClass} aria-label="From" />
           <input type="date" name="to" defaultValue={sp.to} className={inputClass} aria-label="To" />
-          <button className={btnClass("primary")}>Filter</button>
+          <button className={`${btnClass("primary")} max-lg:col-span-2`}>Filter</button>
         </form>
         {res.rows.length === 0 ? (
           <EmptyState title="No entries match" />
         ) : (
           <>
-            <Table>
+            <Table stack>
               <thead>
                 <tr>
                   <th className={th}>When (Gulf time)</th>
@@ -49,12 +49,12 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                   const href = link(r.entityType, r.entityId);
                   return (
                     <tr key={r.id} className="align-top">
-                      <td className={`${td} whitespace-nowrap text-[13px] text-muted`}>{r.createdAt.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Dubai" })}</td>
-                      <td className={`${td} min-w-40 text-[13px]`}>{r.actorName ?? "System"}{(r.actorCode || r.ip) && <div className="text-muted">{[r.actorCode, r.ip].filter(Boolean).join(", ")}</div>}</td>
-                      <td className={`${td} font-mono text-[13px]`}>{r.action}</td>
-                      <td className={`${td} text-sm`}>{href ? <Link className="text-brand-600 hover:underline" href={href}>{r.summary ?? r.entityId}</Link> : r.summary}</td>
+                      <td className={`${td} whitespace-nowrap text-[13px] text-muted`} data-label="When">{r.createdAt.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Dubai" })}</td>
+                      <td className={`${td} min-w-40 text-[13px]`} data-label="Who">{r.actorName ?? "System"}{(r.actorCode || r.ip) && <div className="text-muted">{[r.actorCode, r.ip].filter(Boolean).join(", ")}</div>}</td>
+                      <td className={`${td} font-mono text-[13px]`} data-label="Action">{r.action}</td>
+                      <td className={`${td} stack-first`}>{href ? <Link className="text-brand-600 hover:underline" href={href}>{r.summary ?? r.entityId}</Link> : r.summary}</td>
                       <td className={`${td} text-[13px]`}>
-                        {r.changes && (
+                        {r.changes && Object.keys(r.changes).length > 0 && (
                           <details>
                             <summary className="cursor-pointer text-brand-600">{Object.keys(r.changes).length} field{Object.keys(r.changes).length === 1 ? "" : "s"}</summary>
                             <ul className="mt-1 space-y-0.5">

@@ -5,39 +5,18 @@ import { requireActor } from "@/server/request";
 import { listAssets, parseListQuery } from "@/server/services/assets";
 import { listNodes } from "@/server/services/locations";
 import { listCategories } from "@/server/services/categories";
-import { Badge, Card, EmptyState, LinkButton, PageHeader, Pagination, Table, td, th, inputClass, btnClass } from "@/components/ui";
+import { Badge, Card, cx, EmptyState, LinkButton, PageHeader, Pagination, Table, td, th, inputClass, btnClass } from "@/components/ui";
 import { ConditionBadge, CriticalityBadge, OpStatus } from "@/components/status";
 import { codeAndName, CONDITION, CRITICALITY, LIFECYCLE_STAGE, MAINTENANCE_CLASS, OPERATIONAL_STATUS } from "@/lib/domain";
 import { formatAge } from "@/lib/dates";
 import { RECOMMENDATION_LABEL, STAGE_LABEL, type Stage } from "@/lib/engine";
 import { HealthPill, RecBadge } from "@/components/health";
+import { Place, shortPlace } from "@/components/place";
 import { refreshStale } from "@/server/services/lifecycle";
 
 export const metadata = { title: "Asset register" };
 
 type SP = Record<string, string | string[] | undefined>;
-
-/**
- * Property first, then the last two levels ("Marina Heights › … › Basement 1 › Pump room").
- * The client and contract levels are the same on almost every row, so they are left to the tooltip.
- */
-const shortLoc = (l: string) => {
-  const parts = l.split(" › ");
-  const rest = parts.length > 3 ? parts.slice(2) : parts;
-  return rest.length > 3 ? `${rest[0]} › … › ${rest.slice(-2).join(" › ")}` : rest.join(" › ");
-};
-
-/** Property on top, the exact place under it. */
-function LocationCell({ label }: { label: string }) {
-  const parts = label.split(" › ");
-  const rest = parts.length > 2 ? parts.slice(2) : parts;
-  return (
-    <>
-      <div className="truncate">{rest[0]}</div>
-      {rest.length > 1 && <div className="truncate text-muted">{rest.slice(-2).filter((x) => x !== rest[0]).join(" › ")}</div>}
-    </>
-  );
-}
 
 export default async function AssetsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const actor = await requireActor("assets:view");
@@ -75,6 +54,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   );
   const anyFilter = Boolean(q.criticalEquipment || q.warranty || q.missing || q.q || q.locationId || q.categoryId || q.maintenanceClass || q.operationalStatus || q.condition || q.criticality || q.lifecycleStage || q.recommendation || q.stage || q.replacementYear || q.archived !== "exclude");
   const more = [q.criticality, q.maintenanceClass, q.lifecycleStage, q.recommendation, q.archived !== "exclude" && q.archived].filter(Boolean).length;
+  const chosen = more + [q.locationId, q.categoryId, q.operationalStatus, q.condition].filter(Boolean).length;
   return (
     <>
       <PageHeader
@@ -85,7 +65,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
             {canExport && (
               <>
                 <a className={btnClass("secondary")} href={`/api/export/assets?format=xlsx${exportQs ? `&${exportQs}` : ""}`}>Export Excel</a>
-                <a className={btnClass("secondary")} href={`/api/export/assets?format=csv${exportQs ? `&${exportQs}` : ""}`}>Export CSV</a>
+                <a className={cx(btnClass("secondary"), "max-sm:hidden")} href={`/api/export/assets?format=csv${exportQs ? `&${exportQs}` : ""}`}>Export CSV</a>
               </>
             )}
             {actor.permissions.has("import_export:view") && <LinkButton href="/assets/import">Import</LinkButton>}
@@ -103,7 +83,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))_auto]">
           <input name="q" defaultValue={q.q} placeholder="Code, name, serial or tag" aria-label="Search" className={inputClass} />
           <label className={`${btnClass("secondary")} cursor-pointer has-[:checked]:bg-slate-100 has-[:focus-visible]:outline-2 sm:hidden`}>
-            <input type="checkbox" className="sr-only" id="showFilters" /> Filters
+            <input type="checkbox" className="sr-only" id="showFilters" /> Filters{chosen ? ` (${chosen})` : ""}
           </label>
           <div className="contents max-sm:hidden max-sm:group-has-[#showFilters:checked]/f:contents">
           <select name="locationId" defaultValue={q.locationId ?? ""} aria-label="Location" className={inputClass}>
@@ -127,7 +107,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           {sel("operationalStatus", "Status", OPERATIONAL_STATUS, q.operationalStatus)}
           {sel("condition", "Condition", CONDITION, q.condition)}
           </div>
-          <div className="col-span-full flex gap-2 sm:col-span-1">
+          <div className={cx("col-span-full flex gap-2 sm:col-span-1", !anyFilter && "max-sm:hidden max-sm:group-has-[#showFilters:checked]/f:flex")}>
             <button className={btnClass("primary")}>Apply</button>
             {anyFilter && <Link className={btnClass("ghost")} href="/assets">Clear</Link>}
           </div>
@@ -160,27 +140,31 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                       <span className="font-medium">{a.name}</span>
                       <span className="shrink-0 font-mono text-[13px] text-brand-600">{a.assetCode}</span>
                     </div>
-                    <div className="text-[13px] text-muted">{shortLoc(a.locationLabel)}</div>
+                    <div className="text-[13px] text-muted">{shortPlace(a.locationLabel)}</div>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 md:mt-0 md:max-w-72 md:shrink-0 md:justify-end">
-                      <OpStatus v={a.operationalStatus} />
+                      {/* In service and keep in service are the normal case, so a card only says otherwise. */}
+                      {a.operationalStatus !== "in_service" && <OpStatus v={a.operationalStatus} />}
+                      {showHealth && a.recommendation && a.recommendation !== "maintain" && <RecBadge r={a.recommendation} />}
                       <ConditionBadge v={a.condition} />
                       <CriticalityBadge v={a.criticality} />
-                      {showHealth && a.recommendation && <RecBadge r={a.recommendation} />}
                     </div>
                   </Link>
                 </li>
               ))}
             </ul>
             <div className="hidden xl:block">
-            <Table>
+            <Table className="table-fixed">
+              {/* Fixed widths: long names and locations are cut with a tooltip instead of pushing Age off the card. */}
+              <colgroup>
+                {["", "14%", "17%", "12.5%", "10%", ...(showHealth ? ["15.5%"] : []), "9.5%"].map((w, i) => <col key={i} style={w ? { width: w } : undefined} />)}
+              </colgroup>
               <thead>
                 <tr>
                   <th className={th}><span className="flex gap-4">{sortLink("name", "Asset")}{sortLink("assetCode", "Code")}</span></th>
                   <th className={th}>{sortLink("category", "Category")}</th>
                   <th className={th}>Location</th>
-                  <th className={th}>{sortLink("operationalStatus", "Status")}</th>
-                  <th className={th}>{sortLink("condition", "Condition")}</th>
+                  <th className={th}><span className="flex gap-2.5">{sortLink("condition", "Condition")}{sortLink("operationalStatus", "Status")}</span></th>
                   <th className={th}>{sortLink("criticality", "Criticality")}</th>
                   {showHealth && <th className={th}>{sortLink("health", "Health")}</th>}
                   <th className={`${th} text-right`}>Age</th>
@@ -189,18 +173,20 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
               <tbody>
                 {res.rows.map((a) => (
                   <tr key={a.id}>
-                    <td className={`${td} min-w-60`}>
+                    <td className={td}>
                       <Link href={`/assets/${a.id}`} className="font-semibold hover:text-brand-600">{a.name}</Link>
                       {a.archivedAt && <span className="ml-2"><Badge tone="red">Archived</Badge></span>}
-                      <div className="max-w-72 truncate text-[13px] text-muted"><Link href={`/assets/${a.id}`} tabIndex={-1} className="mr-2 whitespace-nowrap font-mono text-brand-600 hover:underline">{a.assetCode}</Link>{[a.maintenanceClass === "non_maintainable" && MAINTENANCE_CLASS.non_maintainable, a.manufacturer, a.modelNumber].filter(Boolean).join(", ")}</div>
+                      <div className="truncate text-[13px] text-muted"><Link href={`/assets/${a.id}`} tabIndex={-1} className="mr-2 whitespace-nowrap font-mono text-brand-600 hover:underline">{a.assetCode}</Link>{[a.maintenanceClass === "non_maintainable" && MAINTENANCE_CLASS.non_maintainable, a.manufacturer, a.modelNumber].filter(Boolean).join(", ")}</div>
                     </td>
-                    <td className={`${td} max-w-40`}>
+                    <td className={td}>
                       {a.categoryName}
                       {(a.subcategoryName || a.typeName) && <div className="truncate text-[13px] text-muted">{[a.subcategoryName, a.typeName].filter(Boolean).join(" › ")}</div>}
                     </td>
-                    <td className={`${td} max-w-48 text-[13px]`} title={a.locationLabel}><LocationCell label={a.locationLabel} /></td>
-                    <td className={td}><OpStatus v={a.operationalStatus} /></td>
-                    <td className={td}><ConditionBadge v={a.condition} /></td>
+                    <td className={td}><Place label={a.locationLabel} /></td>
+                    <td className={td}>
+                      <ConditionBadge v={a.condition} />
+                      <div className="mt-1 text-[13px] text-muted">{a.operationalStatus === "in_service" ? "In service" : <OpStatus v={a.operationalStatus} />}</div>
+                    </td>
                     <td className={td}><CriticalityBadge v={a.criticality} /></td>
                     {showHealth && (
                       <td className={`${td} space-y-1`}>

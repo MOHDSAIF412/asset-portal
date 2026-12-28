@@ -3,8 +3,9 @@ import { db } from "@/server/db";
 import { AssetCell } from "@/components/asset-cell";
 import { requireActor } from "@/server/request";
 import { ensurePpmGenerated, listSchedules, ppmStats, scheduleListSchema } from "@/server/services/ppm";
-import { Badge, btnClass, Card, EmptyState, inputBase, PageHeader, Stat, StatStrip, Table, td, th } from "@/components/ui";
-import { CriticalityBadge, WorkStatusBadge, workTypeLabel } from "@/components/status";
+import { Badge, Card, cx, EmptyState, PageHeader, Stat, StatStrip, Table, td, th } from "@/components/ui";
+import { WorkStatusBadge, workTypeLabel } from "@/components/status";
+import { FilterBar, filterSelect } from "@/components/filter-bar";
 import { daysBetween, formatDate, todayIso } from "@/lib/dates";
 
 export const metadata = { title: "PPM Schedules" };
@@ -41,25 +42,22 @@ export default async function PpmPage({ searchParams }: { searchParams: Promise<
         ))}
       </StatStrip>
       <Card pad={false}>
-        <form className="flex flex-wrap items-end gap-2 border-b border-line p-4">
-          <select name="due" defaultValue={q.due} className={`${inputBase} w-auto`} aria-label="Show">
+        <FilterBar q={q.q ?? ""} placeholder="Asset or schedule" active={q.due === "90" ? 0 : 1}>
+          <select name="due" defaultValue={q.due} className={cx(filterSelect, "max-sm:col-span-2")} aria-label="Show">
             {WINDOWS.map(([k, l]) => (
               <option key={k} value={k}>{l}</option>
             ))}
           </select>
-          <input name="q" defaultValue={q.q} placeholder="Asset or schedule" className={`${inputBase} w-56`} aria-label="Search" />
-          <button className={btnClass("primary")}>Apply</button>
-        </form>
+        </FilterBar>
         {rows.length === 0 ? (
           <EmptyState title="No schedules in this view">PPM schedules are added on each maintainable asset&apos;s Maintenance tab.</EmptyState>
         ) : (
-          <Table>
+          <Table stack>
             <thead>
               <tr>
                 <th className={th}>Next due</th>
                 <th className={th}>Schedule</th>
                 <th className={th}>Asset</th>
-                <th className={th}>Criticality</th>
                 <th className={th}>Who</th>
                 <th className={th}>Work order</th>
               </tr>
@@ -74,18 +72,15 @@ export default async function PpmPage({ searchParams }: { searchParams: Promise<
                       {!r.s.active ? <Badge tone="gray">Paused</Badge> : r.overdue ? <Badge tone="red">{-d} days overdue</Badge> : <span className="text-xs text-muted">in {d} days</span>}
                     </td>
                     <td className={`${td} min-w-44`}>
-                      <div className="font-medium">{r.s.title}</div>
-                      <div className="text-[13px] text-muted">{r.s.frequency} · {workTypeLabel(r.s.workType)}</div>
+                      <div className="font-medium">{r.s.title.replace(`: ${r.assetName}`, "")}</div>
+                      <div className="text-[13px] text-muted">{[!r.s.title.toLowerCase().includes(r.s.frequency.toLowerCase()) && r.s.frequency, r.s.workType !== "preventive" && workTypeLabel(r.s.workType)].filter(Boolean).join(", ")}</div>
                       {!r.s.active && r.s.pausedReason && <div className="text-xs text-amber-800">{r.s.pausedReason}</div>}
                     </td>
                     <td className={td}>
-                      <AssetCell href={`/assets/${r.s.assetId}?tab=maintenance`} code={r.assetCode} name={r.assetName} />
+                      <AssetCell href={`/assets/${r.s.assetId}?tab=maintenance`} code={r.assetCode} name={r.assetName} criticality={r.criticality} />
                     </td>
-                    <td className={td}>
-                      <CriticalityBadge v={r.criticality} />
-                    </td>
-                    <td className={td}>{r.contractorName ?? "In-house"}</td>
-                    <td className={td}>
+                    <td className={td} data-label="Who">{r.contractorName ?? "In-house"}</td>
+                    <td className={td} data-label="Work order">
                       {r.openWorkOrder ? (
                         <Link href={`/work-orders/${r.openWorkOrder.id}`} className="inline-flex items-center gap-2 text-sm text-brand-600 hover:underline">
                           <span className="whitespace-nowrap font-mono text-[13px]">{r.openWorkOrder.woNumber}</span>

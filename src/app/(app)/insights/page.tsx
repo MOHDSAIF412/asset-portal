@@ -68,7 +68,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
                         <td className={cx(td, "max-sm:hidden")}><CriticalityBadge v={l.criticality} /></td>
                         <td className={td}>
                           <span className="flex items-center gap-2.5 whitespace-nowrap font-semibold">
-                            <span className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-200" aria-hidden><span className="block h-full rounded-full bg-brand-500" style={{ width: `${l.p90 * 100}%` }} /></span>
+                            <span className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-200 max-sm:hidden" aria-hidden><span className="block h-full rounded-full bg-brand-500" style={{ width: `${l.p90 * 100}%` }} /></span>
                             {chanceText(l.p90)}
                           </span>
                         </td>
@@ -154,34 +154,34 @@ function AnswerCard({ a }: { a: Answer }) {
         </div>
       )}
       {a.groups.length > 0 && (
-        <Table>
+        <Table stack>
           <thead><tr>{["Group", "Assets", "Health", "To plan or replace", "Breakdowns, 12 months"].map((h, i) => <th key={h} className={cx(th, i > 0 && i !== 2 && "text-right")}>{h}</th>)}</tr></thead>
           <tbody>
             {a.groups.map((g) => (
               <tr key={g.label}>
                 <td className={cx(td, "font-medium")}>{g.label}</td>
-                <td className={cx(td, "text-right tabular-nums")}>{g.n}</td>
-                <td className={td}><HealthPill h={g.health == null ? null : Math.round(g.health)} /></td>
-                <td className={cx(td, "text-right tabular-nums")}>{g.toReplace || "—"}</td>
-                <td className={cx(td, "text-right tabular-nums")}>{g.breakdowns || "—"}</td>
+                <td data-label="Assets" className={cx(td, "text-right tabular-nums")}>{g.n}</td>
+                <td data-label="Health" className={td}><HealthPill h={g.health == null ? null : Math.round(g.health)} /></td>
+                <td data-label="To plan or replace" className={cx(td, "text-right tabular-nums")}>{g.toReplace || "—"}</td>
+                <td data-label="Breakdowns, 12 months" className={cx(td, "text-right tabular-nums")}>{g.breakdowns || "—"}</td>
               </tr>
             ))}
           </tbody>
         </Table>
       )}
       {a.rows.length > 0 && (
-        <Table>
+        <Table stack>
           <thead><tr>{["Asset", "Location", "Criticality", "Age", "Health", "Breakdown, 12 months", "Decision"].map((h) => <th key={h} className={cx(th, h === "Location" && "max-md:hidden")}>{h}</th>)}</tr></thead>
           <tbody>
             {a.rows.map((r) => (
               <tr key={r.id}>
                 <td className={cx(td, "min-w-44")}><Link href={`/assets/${r.id}`} className="font-semibold hover:text-brand-600">{r.name}</Link><div className="font-mono text-[13px] text-brand-600">{r.code}</div></td>
-                <td className={cx(td, "max-w-64 text-[13px] max-md:hidden")}>{r.location}</td>
-                <td className={td}><CriticalityBadge v={r.criticality} /></td>
-                <td className={cx(td, "whitespace-nowrap")}>{formatAge(r.ageYears)}</td>
-                <td className={td}><HealthPill h={r.health} /></td>
-                <td className={cx(td, "tabular-nums")}>{r.fail12 == null ? "—" : chanceText(r.fail12)}</td>
-                <td className={td} title={r.reasons.join(" ")}><RecBadge r={r.recommendation} /></td>
+                <td data-label="Location" className={cx(td, "max-w-64 text-[13px] max-md:hidden")}>{r.location}</td>
+                <td data-label="Criticality" className={td}><CriticalityBadge v={r.criticality} /></td>
+                <td data-label="Age" className={cx(td, "whitespace-nowrap")}>{formatAge(r.ageYears)}</td>
+                <td data-label="Health" className={td}><HealthPill h={r.health} /></td>
+                <td data-label="Breakdown, 12 months" className={cx(td, "tabular-nums")}>{r.fail12 == null ? "—" : chanceText(r.fail12)}</td>
+                <td data-label="Decision" className={td} title={r.reasons.join(" ")}><RecBadge r={r.recommendation} /></td>
               </tr>
             ))}
           </tbody>

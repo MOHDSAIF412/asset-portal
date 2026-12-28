@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { cx } from "./ui";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { RECOMMENDATION_LABEL, type Recommendation } from "@/lib/engine";
 
 /*
@@ -11,6 +10,8 @@ import { RECOMMENDATION_LABEL, type Recommendation } from "@/lib/engine";
 
 export const REC_COLOR: Record<string, string> = { replace: "#C4321F", plan: "#EA8A2F", overhaul: "#7A5CC9", monitor: "#D9AE1E", maintain: "#008F7A", retired: "#8D9B97" };
 export const SERIES = { rcn: "#008F7A", pending: "#EA8A2F", estimate: "#1A8578", other: "#9CCFC6", action: "#EA8A2F" };
+export const STAGE_ORDER = ["early_life", "useful_life", "ageing", "end_of_life", "beyond_design_life", "unknown_age"] as const;
+export const STAGE_COLOR: Record<string, string> = { early_life: "#9CCFC6", useful_life: "#4FA99C", ageing: "#0B6B62", end_of_life: "#EA8A2F", beyond_design_life: "#C4321F", unknown_age: "#C3CECB" };
 const ORDER = ["replace", "plan", "overhaul", "monitor", "maintain"] as const;
 
 export const pct = (x: number | null | undefined) => (x == null ? "—" : `${Math.round(x * 100)}%`);
@@ -20,23 +21,24 @@ export function DecisionBand({ counts }: { counts: Record<string, number> }) {
   const rows = ORDER.map((r) => ({ r, n: counts[r] ?? 0 }));
   const total = rows.reduce((a, x) => a + x.n, 0);
   if (!total) return null;
+  const legend = rows.filter((x) => x.n || x.r === "replace");
   const href = (r: string) => `/assets?recommendation=${r}&sort=risk&dir=desc`;
   return (
     <div>
-      <div className="flex h-9 gap-[3px] overflow-hidden rounded-md">
+      <div className="flex h-10 gap-[3px] overflow-hidden rounded-md">
         {rows.filter((x) => x.n).map((x) => (
           <Link key={x.r} href={href(x.r)} title={`${RECOMMENDATION_LABEL[x.r]}: ${x.n}`} aria-label={`${RECOMMENDATION_LABEL[x.r]}: ${x.n}`} className="min-w-1.5 transition-opacity hover:opacity-85" style={{ flex: `${x.n} 1 0`, background: x.r === "maintain" ? "#3FB5A3" : REC_COLOR[x.r] }} />
         ))}
       </div>
-      <ul className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))]">
-        {rows.filter((x) => x.n || x.r === "replace").map((x) => (
+      <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-[repeat(var(--parts),minmax(0,1fr))]" style={{ "--parts": legend.length } as CSSProperties}>
+        {legend.map((x) => (
           <li key={x.r}>
             <Link href={href(x.r)} className="group block">
-              <span className="block text-xl font-semibold leading-tight">{x.n.toLocaleString()}</span>
-              <span className="mt-0.5 flex items-center gap-2 text-[13px] text-white/80 group-hover:text-white group-hover:underline">
+              <span className="flex items-center gap-2 text-xl font-semibold leading-tight">
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: x.r === "maintain" ? "#3FB5A3" : REC_COLOR[x.r] }} aria-hidden />
-                {RECOMMENDATION_LABEL[x.r]}
+                {x.n.toLocaleString()}
               </span>
+              <span className="mt-0.5 block text-[13px] leading-snug text-white/80 group-hover:text-white group-hover:underline">{RECOMMENDATION_LABEL[x.r]}</span>
             </Link>
           </li>
         ))}
@@ -96,74 +98,30 @@ export function DecisionDonut({ data, total, href }: { data: { rec: string; n: n
   );
 }
 
-/** Assets per category split by decision (counts only). */
-export function CategoryMix({ rows }: { rows: { label: string; href?: string; mix: Record<string, number>; total: number }[] }) {
-  const max = Math.max(1, ...rows.map((r) => r.total));
+/** One group's assets split by decision. The bar's length is its share of the largest group. */
+export function DecisionBar({ mix, total, max }: { mix: Record<string, number>; total: number; max: number }) {
   return (
-    <div>
-      <div className="mb-3"><Legend items={ORDER.map((r) => [REC_COLOR[r], RECOMMENDATION_LABEL[r as Recommendation]])} /></div>
-      <div className="space-y-2.5">
-        {rows.map((r) => (
-          <div key={r.label} className="grid grid-cols-[minmax(7rem,11rem)_1fr] items-center gap-3">
-            <div className="min-w-0 truncate text-[13px]">{r.href ? <Link href={r.href} className="hover:text-brand-600">{r.label}</Link> : r.label}</div>
-            <div className="flex items-center gap-1.5">
-              <div className="flex h-3.5 gap-[2px] overflow-hidden rounded-r" style={{ width: `${(r.total / max) * 85}%`, minWidth: r.total ? 4 : 0 }}>
-                {ORDER.map((k) =>
-                  r.mix[k] ? <div key={k} style={{ width: `${(r.mix[k] / r.total) * 100}%`, background: REC_COLOR[k] }} title={`${RECOMMENDATION_LABEL[k as Recommendation]}: ${r.mix[k]}`} /> : null,
-                )}
-              </div>
-              <span className="text-xs font-semibold text-ink">{r.total}</span>
-            </div>
-          </div>
-        ))}
+    <div className="flex items-center gap-2">
+      <div className="flex h-3 gap-[2px] overflow-hidden rounded-r" style={{ width: `calc(${(total / Math.max(1, max)) * 100}% - ${(total / Math.max(1, max)) * 2.25}rem)`, minWidth: total ? 6 : 0 }}>
+        {ORDER.map((k) => (mix[k] ? <span key={k} className="h-full min-w-[3px]" style={{ flex: `${mix[k]} 1 0`, background: REC_COLOR[k] }} title={`${RECOMMENDATION_LABEL[k as Recommendation]}: ${mix[k]}`} /> : null))}
       </div>
+      <span className="text-[13px] font-semibold">{total.toLocaleString()}</span>
     </div>
   );
 }
 
-/** Average life used per group against the decision bands (keep / watch / plan / beyond life). */
-export function LifeBands({ rows, overhaul, plan }: { rows: { label: string; href?: string; value: number | null; n: number }[]; overhaul: number; plan: number }) {
-  const MAX = 1.5;
-  const x = (v: number) => `${(Math.min(v, MAX) / MAX) * 100}%`;
-  const band = (v: number) => (v >= 1 ? REC_COLOR.replace : v >= plan ? REC_COLOR.plan : v >= overhaul ? REC_COLOR.monitor : SERIES.rcn);
+/** Share of design life used, on a track that runs to 150%. The tick is the end of design life. */
+export function LifeMeter({ used, plan }: { used: number | null | undefined; plan: number }) {
+  if (used == null) return <span className="text-[13px] text-muted">Age unknown</span>;
+  const color = used >= 1 ? REC_COLOR.replace : used >= plan ? REC_COLOR.plan : SERIES.rcn;
   return (
-    <div>
-      <div className="mb-3">
-        <Legend items={[[SERIES.rcn, `Keep < ${Math.round(overhaul * 100)}%`], [REC_COLOR.monitor, `Watch ${Math.round(overhaul * 100)}–${Math.round(plan * 100)}%`], [REC_COLOR.plan, `Plan ${Math.round(plan * 100)}–100%`], [REC_COLOR.replace, "Beyond design life"]]} />
-      </div>
-      <div className="space-y-2">
-        {rows.map((r) => (
-          <div key={r.label} className="grid grid-cols-[minmax(7rem,11rem)_1fr] items-center gap-3">
-            <div className="min-w-0 truncate text-[13px]">{r.href ? <Link href={r.href} className="hover:text-brand-600">{r.label}</Link> : r.label}</div>
-            <div className="relative h-6">
-              <div className="absolute inset-y-0 rounded-l bg-slate-50" style={{ left: 0, width: x(overhaul) }} />
-              <div className="absolute inset-y-0 bg-amber-50" style={{ left: x(overhaul), width: `calc(${x(plan)} - ${x(overhaul)})` }} />
-              <div className="absolute inset-y-0 bg-orange-50" style={{ left: x(plan), width: `calc(${x(1)} - ${x(plan)})` }} />
-              <div className="absolute inset-y-0 rounded-r bg-red-50/70" style={{ left: x(1), right: 0 }} />
-              {[overhaul, plan, 1].map((t) => (
-                <div key={t} className="absolute inset-y-0 border-l border-dashed border-slate-400" style={{ left: x(t) }} />
-              ))}
-              {r.value != null ? (
-                <div className="absolute top-1.5 flex h-3 items-center" style={{ left: 0, width: x(r.value) }} title={`${r.label}: ${pct(r.value)} of adjusted design life used on average (${r.n} assets)`}>
-                  <div className="h-3 w-full rounded-r" style={{ background: band(r.value) }} />
-                  <span className="absolute left-full ml-1.5 text-xs font-semibold text-ink">{pct(r.value)}</span>
-                </div>
-              ) : (
-                <span className="absolute left-1 top-1 text-xs text-muted">age unknown</span>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="grid grid-cols-[minmax(7rem,11rem)_1fr] gap-3 pt-1 text-xs text-muted">
-        <span />
-        <div className="relative h-3">
-          {[0, overhaul, plan, 1, 1.5].map((t) => (
-            <span key={t} className={cx("absolute tabular-nums", t === 0 ? "" : t === MAX ? "-translate-x-full" : "-translate-x-1/2")} style={{ left: x(t) }}>{Math.round(t * 100)}%</span>
-          ))}
-        </div>
-      </div>
-    </div>
+    <span className="inline-flex items-center gap-2" title={`${pct(used)} of design life used`}>
+      <span className="relative h-1.5 w-16 rounded-full bg-slate-200" aria-hidden>
+        <span className="block h-full rounded-full" style={{ width: `${Math.min(used / 1.5, 1) * 100}%`, background: color }} />
+        <span className="absolute -inset-y-[3px] left-2/3 w-px bg-slate-500" />
+      </span>
+      <span className="w-10 text-[13px] font-semibold">{pct(used)}</span>
+    </span>
   );
 }
 
@@ -200,7 +158,7 @@ export function LifeHistogram({ buckets }: { buckets: { key: string; label: stri
   const max = Math.max(1, ...buckets.map((b) => b.n));
   return (
     <div>
-      <div className="flex h-40 items-end gap-2">
+      <div className="flex h-48 items-end gap-2">
         {buckets.map((b) => (
           <div key={b.key} className="flex h-full flex-1 flex-col items-center justify-end" title={`${b.label}: ${b.n} assets, ${b.action} to plan or replace`}>
             <span className="mb-1 text-xs font-semibold tabular-nums">{b.n || ""}</span>
@@ -228,7 +186,7 @@ export function HealthLifeScatter({ points, overhaul, plan }: { points: { id: st
   const sx = (v: number) => L + (Math.min(v, 1.6) / 1.6) * (W - L - Rr);
   const sy = (v: number) => T + (1 - v / 100) * (H - T - B);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Health score against design life used">
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[44rem]" role="img" aria-label="Health score against design life used">
       <rect x={sx(1)} y={T} width={sx(1.6) - sx(1)} height={H - T - B} fill="#FBEFEC" />
       <rect x={sx(plan)} y={T} width={sx(1) - sx(plan)} height={H - T - B} fill="#FDF5EB" />
       {[0, 25, 50, 75, 100].map((v) => (
@@ -255,16 +213,5 @@ export function HealthLifeScatter({ points, overhaul, plan }: { points: { id: st
         </a>
       ))}
     </svg>
-  );
-}
-
-/** 100% bar of the decision mix for one row of the register. */
-export function MixBar({ mix, total }: { mix: Record<string, number>; total: number }) {
-  return (
-    <div className="flex h-2.5 w-full min-w-20 gap-[2px] overflow-hidden rounded">
-      {ORDER.map((r) =>
-        mix[r] ? <div key={r} style={{ width: `${(mix[r] / total) * 100}%`, background: REC_COLOR[r] }} title={`${RECOMMENDATION_LABEL[r as Recommendation]}: ${mix[r]}`} /> : null,
-      )}
-    </div>
   );
 }

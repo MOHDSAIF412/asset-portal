@@ -1,9 +1,10 @@
-import type { CSSProperties } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { db } from "@/server/db";
 import { requireActor } from "@/server/request";
-import { listLevels, listNodes } from "@/server/services/locations";
-import { Badge, btnClass, Card, EmptyState, PageHeader } from "@/components/ui";
+import { assetCountsByNode, listLevels, listNodes } from "@/server/services/locations";
+import { Badge, btnClass, Card, cx, EmptyState, PageHeader } from "@/components/ui";
+import { TreeItem } from "@/components/tree-item";
 import { AddNodeDialog, EditNodeDialog, LevelDialog, LocationImportForm } from "@/components/location-dialogs";
 
 export const metadata = { title: "Locations" };
@@ -11,9 +12,42 @@ export const metadata = { title: "Locations" };
 export default async function LocationsPage({ searchParams }: { searchParams: Promise<{ inactive?: string }> }) {
   const actor = await requireActor("locations:view");
   const sp = await searchParams;
-  const [levels, nodes] = await Promise.all([listLevels(db, actor), listNodes(db, actor, { includeInactive: sp.inactive === "1" })]);
+  const [levels, nodes, counts] = await Promise.all([listLevels(db, actor), listNodes(db, actor, { includeInactive: sp.inactive === "1" }), assetCountsByNode(db, actor)]);
   const activeLevels = levels.filter((l) => l.active);
   const can = (p: "locations:create" | "locations:edit" | "locations:manage") => actor.permissions.has(p);
+  const inside = new Map<string, typeof nodes>();
+  const shown = new Set(nodes.map((n) => n.id));
+  const tops = nodes.filter((n) => !n.parentId || !shown.has(n.parentId));
+  for (const n of nodes) if (n.parentId && shown.has(n.parentId)) inside.set(n.parentId, [...(inside.get(n.parentId) ?? []), n]);
+  // A long tree opens at site level, a short one opens in full.
+  const openTo = nodes.length > 40 ? 2 : Infinity;
+  const render = (n: (typeof nodes)[number], depth: number): ReactNode => {
+    const kids = inside.get(n.id);
+    const has = counts.get(n.id) ?? 0;
+    return (
+      <TreeItem
+        key={n.id}
+        name={n.name}
+        depth={depth}
+        open={depth < openTo}
+        row={
+          <>
+            <span className={cx("text-sm", depth < 3 && "font-semibold", !n.active && "opacity-60")}>{n.name}</span>
+            {n.code !== n.name && <span className="font-mono text-[13px] text-muted">{n.code}</span>}
+            <span className="text-[13px] text-muted">{n.levelName}</span>
+            {!n.active && <Badge tone="red">Inactive</Badge>}
+            {n.inScope && has > 0 && <Link className="text-[13px] text-brand-600 hover:underline" href={`/assets?locationId=${n.id}`}>{has.toLocaleString()} asset{has === 1 ? "" : "s"}</Link>}
+            <span className="ml-auto flex gap-1">
+              {n.inScope && n.active && can("locations:create") && <AddNodeDialog parentId={n.id} parentLabel={n.name} levels={activeLevels.filter((l) => l.depth > n.depth)} />}
+              {n.inScope && can("locations:edit") && <EditNodeDialog node={{ ...n, depth }} />}
+            </span>
+          </>
+        }
+      >
+        {kids?.map((k) => render(k, depth + 1))}
+      </TreeItem>
+    );
+  };
   return (
     <>
       <PageHeader
@@ -31,24 +65,7 @@ export default async function LocationsPage({ searchParams }: { searchParams: Pr
           {nodes.length === 0 ? (
             <EmptyState title="No locations yet">Start with a client, then add projects, sites and buildings inside it.</EmptyState>
           ) : (
-            <ul className="divide-y divide-line">
-              {nodes.map((n) => {
-                const depth = n.path.split("/").filter(Boolean).length - 1;
-                return (
-                  <li key={n.id} className={`flex flex-wrap items-center gap-x-2 py-1.5 pl-[calc(1.25rem+var(--depth)*0.75rem)] pr-3 sm:pl-[calc(1.25rem+var(--depth)*1.375rem)] ${n.active ? "" : "opacity-60"}`} style={{ "--depth": depth } as CSSProperties}>
-                    <span className={depth < 3 ? "text-sm font-semibold" : "text-sm"}>{n.name}</span>
-                    {n.code !== n.name && <span className="font-mono text-[13px] text-muted">{n.code}</span>}
-                    <span className="text-[13px] text-muted">{n.levelName}</span>
-                    {!n.active && <Badge tone="red">Inactive</Badge>}
-                    {n.inScope && n.allowAssets && <Link className="text-[13px] text-brand-600 hover:underline" href={`/assets?locationId=${n.id}`}>Assets</Link>}
-                    <span className="ml-auto flex gap-1">
-                      {n.inScope && n.active && can("locations:create") && <AddNodeDialog parentId={n.id} parentLabel={n.name} levels={activeLevels.filter((l) => l.depth > n.depth)} />}
-                      {n.inScope && can("locations:edit") && <EditNodeDialog node={{ ...n, depth }} />}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+            <ul className="-mb-px">{tops.map((n) => render(n, 0))}</ul>
           )}
         </Card>
         <div className="space-y-5">

@@ -3,12 +3,14 @@ import { db } from "@/server/db";
 import { AssetCell } from "@/components/asset-cell";
 import { requireActor } from "@/server/request";
 import { capexForecast, listPlans, planListSchema, replacementCandidates } from "@/server/services/replacement";
-import { btnClass, Card, cx, EmptyState, inputBase, LinkButton, PageHeader, Stat, StatStrip, Table, td, th } from "@/components/ui";
+import { Card, cx, EmptyState, LinkButton, PageHeader, Stat, StatStrip, Table, td, th } from "@/components/ui";
 import { CriticalityBadge, PlanPriorityBadge, PlanStatusBadge } from "@/components/status";
 import { HealthPill, RecBadge } from "@/components/health";
 import { ApprovePlanButton, PlanDialog } from "@/components/finance-forms";
 import { CapexColumns } from "@/components/lifecycle-charts";
 import { REPLACEMENT_STATUS } from "@/lib/domain";
+import { FilterBar, filterSelect } from "@/components/filter-bar";
+import { Place } from "@/components/place";
 import { todayIso } from "@/lib/dates";
 import type { Recommendation } from "@/lib/engine";
 
@@ -31,13 +33,14 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
   const hasMoney = tot.c + tot.p + tot.e > 0;
   const counts = fc.years.reduce((s, y) => ({ plans: s.plans + y.plans, due: s.due + y.estimateAssets }), { plans: 0, due: 0 });
   const candCosts = cands.some((c) => c.cost != null);
+  const planCosts = plans.some((r) => (r.p.actualCost ?? r.p.estimatedCost) > 0);
   const canPropose = actor.permissions.has("replacement:create");
   return (
     <>
       <PageHeader
         title="Replacement"
         subtitle="Ten-year forecast from your plans, plus the engine's estimate for assets with no plan."
-        actions={actor.permissions.has("replacement:export") ? <LinkButton href="/api/export/replacement">Export to Excel</LinkButton> : undefined}
+        actions={actor.permissions.has("replacement:export") ? /* No prefetch: it would build the file, and log an export nobody asked for, on every visit. */ <LinkButton href="/api/export/replacement" prefetch={false}>Export to Excel</LinkButton> : undefined}
       />
       {hasMoney ? (
       <StatStrip>
@@ -100,33 +103,32 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
       )}
 
       <Card title="Replacement plans" pad={false} className="mb-5">
-        <form className="flex flex-wrap items-end gap-2 border-b border-line p-4">
-          <select name="status" defaultValue={q.status} className={`${inputBase} w-auto`} aria-label="Status">
+        <FilterBar q={q.q ?? ""} placeholder="Asset code or name" active={[q.status !== "open", q.year].filter(Boolean).length}>
+          <select name="status" defaultValue={q.status} className={filterSelect} aria-label="Status">
             <option value="open">Open plans</option>
             <option value="all">All</option>
             {Object.entries(REPLACEMENT_STATUS).map(([k, l]) => (
               <option key={k} value={k}>{l}</option>
             ))}
           </select>
-          <select name="year" defaultValue={q.year ?? ""} className={`${inputBase} w-auto`} aria-label="Year">
+          <select name="year" defaultValue={q.year ?? ""} className={filterSelect} aria-label="Year">
             <option value="">Any year</option>
             {fc.years.map((y) => (
               <option key={y.year} value={y.year}>{y.year}</option>
             ))}
           </select>
-          <input name="q" defaultValue={q.q} placeholder="Asset code or name" className={`${inputBase} w-56`} aria-label="Search" />
-          <button className={btnClass("primary")}>Apply</button>
-        </form>
+        </FilterBar>
         {plans.length === 0 ? (
           <EmptyState title="No plans in this view">Propose a replacement from an asset&apos;s Finance tab, or from the list below.</EmptyState>
         ) : (
-          <Table>
+          <Table stack>
             <thead>
               <tr>
                 <th className={th}>Year</th>
                 <th className={th}>Asset</th>
+                <th className={th}>Location</th>
                 <th className={th}>Why</th>
-                <th className={`${th} text-right`}>Estimate</th>
+                {planCosts && <th className={`${th} text-right`}>Estimate</th>}
                 <th className={th}>Status</th>
                 <th className={th}></th>
               </tr>
@@ -134,10 +136,11 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
             <tbody>
               {plans.map((r) => (
                 <tr key={r.p.id} className={cx(sp.plan === r.p.id && "bg-brand-50")}>
-                  <td className={`${td} tabular-nums`}>{r.p.plannedYear}{r.p.plannedYear < thisYear && ["proposed", "approved", "ordered", "deferred"].includes(r.p.status) && <div className="text-xs text-red-700">overdue</div>}</td>
+                  <td className={`${td} font-semibold`}>{r.p.plannedYear}{r.p.plannedYear < thisYear && ["proposed", "approved", "ordered", "deferred"].includes(r.p.status) && <div className="text-xs text-red-700">overdue</div>}</td>
                   <td className={td}>
-                    <AssetCell href={`/assets/${r.p.assetId}?tab=finance`} code={r.assetCode} name={r.assetName} note={r.locationLabel} />
+                    <AssetCell href={`/assets/${r.p.assetId}?tab=finance`} code={r.assetCode} name={r.assetName} />
                   </td>
+                  <td className={`${td} max-w-52`}><Place label={r.locationLabel} /></td>
                   <td className={`${td} max-w-md text-sm`}>
                     {r.p.justification}
                     <div className="text-xs text-muted">
@@ -146,7 +149,7 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
                       {r.p.budgetRef && ` · ${r.p.budgetRef}`}
                     </div>
                   </td>
-                  <td className={`${td} whitespace-nowrap text-right`}>{full(r.p.actualCost ?? r.p.estimatedCost, r.p.currency)}</td>
+                  {planCosts && <td className={`${td} whitespace-nowrap text-right`} data-label="Estimate">{(r.p.actualCost ?? r.p.estimatedCost) > 0 ? full(r.p.actualCost ?? r.p.estimatedCost, r.p.currency) : <span className="text-muted">Not recorded</span>}</td>}
                   <td className={td}>
                     <div className="flex flex-wrap gap-1"><PlanStatusBadge v={r.p.status} /><PlanPriorityBadge v={r.p.priority} /></div>
                   </td>
@@ -162,7 +165,7 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
         {cands.length === 0 ? (
           <EmptyState title="Every replace-or-plan asset has a plan">Assets the lifecycle engine recommends replacing appear here until someone proposes a plan.</EmptyState>
         ) : (
-          <Table>
+          <Table stack>
             <thead>
               <tr>
                 <th className={th}>Asset</th>
@@ -181,14 +184,14 @@ export default async function ReplacementPage({ searchParams }: { searchParams: 
                     <td className={td}>
                       <AssetCell href={`/assets/${c.id}?tab=finance`} code={c.assetCode} name={c.name} />
                     </td>
-                    <td className={td}>
+                    <td className={td} data-label="Criticality">
                       <CriticalityBadge v={c.criticality} />
                     </td>
-                    <td className={td}>
-                      <div className="flex items-center gap-2"><HealthPill h={c.health} /><RecBadge r={c.recommendation as Recommendation} /></div>
+                    <td className={td} data-label="Health">
+                      <div className="flex flex-wrap items-center gap-2"><HealthPill h={c.health} /><RecBadge r={c.recommendation as Recommendation} /></div>
                     </td>
-                    <td className={`${td} tabular-nums`}>{c.replacementYear ?? "—"}</td>
-                    {candCosts && <td className={`${td} whitespace-nowrap text-right`}>{c.cost == null ? <span className="text-muted">Not recorded</span> : full(c.cost, c.currency)}</td>}
+                    <td className={td} data-label="Replace by">{c.replacementYear ?? "—"}</td>
+                    {candCosts && <td className={`${td} whitespace-nowrap text-right`} data-label="Cost">{c.cost == null ? <span className="text-muted">Not recorded</span> : full(c.cost, c.currency)}</td>}
                     <td className={td}>
                       {canPropose && (
                         <PlanDialog
