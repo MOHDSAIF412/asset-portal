@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { assetEvaluations, assets, conditionAssessments, inspections, lifecycleEvents, organizations, warranties, workOrders } from "@/db/schema";
 import type { DbOrTx } from "@/server/db";
@@ -18,6 +18,26 @@ export async function loadEngineSettings(db: DbOrTx, orgId: string): Promise<Eng
   return resolveSettings(o?.s);
 }
 
+/**
+ * Breakdown dates per asset. A breakdown worked through the portal leaves a "breakdown reported" event. One typed in
+ * afterwards as a past service record does not, so those are read from their work orders.
+ */
+export async function breakdownDates(db: DbOrTx, which: SQL | undefined, since = "1900-01-01"): Promise<{ assetId: string; date: string }[]> {
+  const reported = await db
+    .select({ assetId: lifecycleEvents.assetId, date: lifecycleEvents.eventDate })
+    .from(lifecycleEvents)
+    .innerJoin(assets, eq(assets.id, lifecycleEvents.assetId))
+    .where(and(which, eq(lifecycleEvents.eventType, "breakdown_reported"), gte(lifecycleEvents.eventDate, since)));
+  const past = await db
+    .select({ assetId: workOrders.assetId, date: workOrders.reportedOn })
+    .from(workOrders)
+    .innerJoin(assets, eq(assets.id, workOrders.assetId))
+    .where(and(which, eq(workOrders.isHistorical, true), eq(workOrders.status, "closed"), inArray(workOrders.workType, ["breakdown", "emergency"]), gte(workOrders.reportedOn, since)));
+  // Someone who logged the event by hand as well still had one breakdown.
+  const known = new Set(reported.map((r) => `${r.assetId} ${r.date}`));
+  return [...reported, ...past.filter((p) => !known.has(`${p.assetId} ${p.date}`))];
+}
+
 /** Gather engine inputs for many assets with a fixed number of queries. */
 async function buildInputs(db: DbOrTx, ids: string[], today: string) {
   if (!ids.length) return new Map<string, { input: EngineInput; orgId: string }>();
@@ -25,11 +45,13 @@ async function buildInputs(db: DbOrTx, ids: string[], today: string) {
   const events = await db
     .select({ assetId: lifecycleEvents.assetId, type: lifecycleEvents.eventType, date: lifecycleEvents.eventDate })
     .from(lifecycleEvents)
-    .where(and(inArray(lifecycleEvents.assetId, ids), inArray(lifecycleEvents.eventType, ["ppm_completed", "breakdown_reported", "condition_assessed"])));
+    .where(and(inArray(lifecycleEvents.assetId, ids), inArray(lifecycleEvents.eventType, ["ppm_completed", "condition_assessed"])));
+  const breakdowns = await breakdownDates(db, inArray(assets.id, ids));
   const grades = await db
-    .select({ assetId: conditionAssessments.assetId, date: conditionAssessments.assessedOn })
+    .select({ assetId: conditionAssessments.assetId, date: conditionAssessments.assessedOn, grade: conditionAssessments.grade })
     .from(conditionAssessments)
-    .where(and(inArray(conditionAssessments.assetId, ids), isNull(conditionAssessments.voidedAt)));
+    .where(and(inArray(conditionAssessments.assetId, ids), isNull(conditionAssessments.voidedAt)))
+    .orderBy(asc(conditionAssessments.assessedOn), asc(conditionAssessments.createdAt));
   const insp = await db
     .select()
     .from(inspections)
@@ -64,10 +86,11 @@ async function buildInputs(db: DbOrTx, ids: string[], today: string) {
         environment: a.environment,
         conditionGrade: CONDITION_TO_GRADE[a.condition] ?? null,
         conditionDate: condDates.at(-1) ?? null,
+        conditionHistory: grades.filter((g) => g.assetId === a.id).map(({ date, grade }) => ({ date, grade })),
         criticality: a.criticality,
         replacementCost: a.replacementCost ?? a.purchaseCost,
         ppmDates: ev.filter((e) => e.type === "ppm_completed").map((e) => e.date),
-        breakdownDates: ev.filter((e) => e.type === "breakdown_reported").map((e) => e.date),
+        breakdownDates: breakdowns.filter((b) => b.assetId === a.id).map((b) => b.date),
         repairCosts: repairs.filter((r) => r.assetId === a.id && r.date && r.amount).map((r) => ({ date: r.date!, amount: r.amount! })),
         warrantyEnd: a.warrantyExpiryDate,
         lastInspection: last ? { date: last.inspectedOn, result: last.result } : null,
@@ -112,13 +135,16 @@ export async function refreshEvaluations(db: DbOrTx, ids: string[], settings?: E
 }
 export const refreshEvaluation = (db: DbOrTx, id: string) => refreshEvaluations(db, [id]);
 
+/** Results stored before the engine gained the wear trend and confidence. */
+const outdated = sql`not (${assetEvaluations.result} ? 'confidence')`;
+
 /** Age moves every day, so evaluations older than today (or missing) are refreshed in batches. */
 export async function refreshStale(db: DbOrTx, orgId: string, limit = 2000) {
   const rows = await db
     .select({ id: assets.id })
     .from(assets)
     .leftJoin(assetEvaluations, eq(assetEvaluations.assetId, assets.id))
-    .where(and(eq(assets.orgId, orgId), or(isNull(assetEvaluations.assetId), lt(assetEvaluations.computedAt, sql`date_trunc('day', now())`))))
+    .where(and(eq(assets.orgId, orgId), or(isNull(assetEvaluations.assetId), lt(assetEvaluations.computedAt, sql`date_trunc('day', now())`), outdated)))
     .limit(limit);
   if (!rows.length) return 0;
   const s = await loadEngineSettings(db, orgId);
@@ -135,7 +161,7 @@ export async function recomputeOrg(db: DbOrTx, orgId: string) {
 
 export async function getEvaluation(db: DbOrTx, assetId: string) {
   const [e] = await db.select().from(assetEvaluations).where(eq(assetEvaluations.assetId, assetId));
-  if (e && e.computedAt.toISOString().slice(0, 10) === todayIso()) return e.result as unknown as EngineResult;
+  if (e && e.computedAt.toISOString().slice(0, 10) === todayIso() && "confidence" in e.result) return e.result as unknown as EngineResult;
   await refreshEvaluation(db, assetId);
   const [f] = await db.select().from(assetEvaluations).where(eq(assetEvaluations.assetId, assetId));
   return (f?.result ?? null) as unknown as EngineResult | null;
@@ -156,6 +182,7 @@ export const settingsSchema = z
       overhaulLifePct: num(1, 200, "Overhaul below life used"),
       staleConditionDays: num(30, 3650, "Condition grade goes stale after"),
       warrantyWarnDays: num(1, 730, "Warn before warranty expiry"),
+      trendPlanMonths: num(1, 60, "Plan when grades point to poor within"),
     }),
     weights: z.object({ condition: num(0, 100, "Condition weight"), life: num(0, 100, "Life weight"), ppm: num(0, 100, "PPM weight"), reliability: num(0, 100, "Reliability weight") }),
     environmentFactors: z.object({ indoor: num(0.1, 1.5, "Indoor factor"), outdoor: num(0.1, 1.5, "Outdoor factor"), harsh: num(0.1, 1.5, "Harsh factor") }),

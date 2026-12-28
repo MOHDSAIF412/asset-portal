@@ -13,6 +13,7 @@ const T: [keyof EngineSettings["thresholds"], string, number][] = [
   ["overhaulLifePct", "Overhaul (not replace) a fair asset below life used (%)", 70],
   ["staleConditionDays", "Condition grade is stale after (days)", 400],
   ["warrantyWarnDays", "Warn before warranty expiry (days)", 90],
+  ["trendPlanMonths", "Plan replacement when its grades point to poor condition within (months)", 24],
 ];
 
 export function EngineSettingsForm({ s }: { s: EngineSettings }) {

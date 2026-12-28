@@ -313,6 +313,21 @@ async function main() {
     await page.goto(`${BASE}/warranties`);
     await expectText(page, "Smoke Chillers Co");
   });
+  await step("insights answers a question; the forecast tab shows the three choices", async () => {
+    await page.goto(`${BASE}/insights`);
+    await expectText(page, "Most likely to break down next");
+    await page.fill("#ask", "critcal chillers in demo tower");
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await expectText(page, "Criticality: critical");
+    await expectText(page, "Chiller 1");
+    if (/AED/.test(await page.locator("main").innerText())) throw new Error("a cost is shown on the insights page");
+    await shot(page, "15b-insights");
+    await page.getByRole("link", { name: "Chiller 1", exact: true }).first().click();
+    await page.getByRole("link", { name: "Forecast", exact: true }).click();
+    await expectText(page, "Health if you keep, overhaul or replace it");
+    await expectText(page, "Overhaul now");
+    await shot(page, "15c-forecast");
+  });
   await step("lifecycle settings save and re-score", async () => {
     await page.goto(`${BASE}/admin/lifecycle`);
     await page.getByRole("button", { name: /Save and re-score/ }).click();

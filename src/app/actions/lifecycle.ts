@@ -89,7 +89,7 @@ export async function saveEngineSettingsAction(_: ActionState, f: FormData): Pro
   const actor = await requireActor("settings:manage");
   const g = (k: string) => str(f, k);
   const input = {
-    thresholds: Object.fromEntries(["planLifePct", "replaceCost12Pct", "planCost36Pct", "planBreakdowns12", "overhaulLifePct", "staleConditionDays", "warrantyWarnDays"].map((k) => [k, g(`thresholds.${k}`)])),
+    thresholds: Object.fromEntries(["planLifePct", "replaceCost12Pct", "planCost36Pct", "planBreakdowns12", "overhaulLifePct", "staleConditionDays", "warrantyWarnDays", "trendPlanMonths"].map((k) => [k, g(`thresholds.${k}`)])),
     weights: Object.fromEntries(["condition", "life", "ppm", "reliability"].map((k) => [k, g(`weights.${k}`)])),
     environmentFactors: Object.fromEntries(["indoor", "outdoor", "harsh"].map((k) => [k, g(`environmentFactors.${k}`)])),
     criticalityFactors: Object.fromEntries(["critical", "high", "medium", "low"].map((k) => [k, g(`criticalityFactors.${k}`)])),

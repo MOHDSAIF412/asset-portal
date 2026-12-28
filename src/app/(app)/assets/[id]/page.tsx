@@ -11,6 +11,8 @@ import { ASSESSMENT_METHOD, DOCUMENT_KIND, ENVIRONMENT, INSPECTION_RESULT, INSPE
 import { formatAge, formatDate, todayIso } from "@/lib/dates";
 import { CONDITION_GRADE_LABEL, RECOMMENDATION_LABEL, STAGE_LABEL } from "@/lib/engine";
 import { getEvaluation } from "@/server/services/lifecycle";
+import { assetForecast } from "@/server/services/insights";
+import { AssetForecastPanel } from "@/components/asset-forecast";
 import { listAssessments } from "@/server/services/condition";
 import { listInspections } from "@/server/services/inspections";
 import { ACCEPT_ATTR, ACCEPTED_FILES, listDocuments } from "@/server/services/documents";
@@ -47,6 +49,7 @@ export const metadata = { title: "Asset" };
 
 const TABS = [
   ["overview", "Overview", "assets:view"],
+  ["forecast", "Forecast", "lifecycle:view"],
   ["details", "Details", "assets:view"],
   ["maintenance", "Maintenance", "maintenance:view"],
   ["condition", "Condition", "condition:view"],
@@ -260,6 +263,8 @@ export default async function AssetProfile({ params, searchParams }: { params: P
           )}
         </div>
       )}
+
+      {tab === "forecast" && <AssetForecastPanel assetId={a.id} f={await assetForecast(db, actor, a.id)} />}
 
       {tab === "details" && (
         <div className="space-y-4">
