@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { assets, locationLevels, locationNodes } from "@/db/schema";
 import type { DbOrTx } from "@/server/db";
@@ -6,6 +6,7 @@ import { type Actor, assertCan, canSeePath, scopeFilter } from "@/server/actor";
 import { audit } from "@/server/audit";
 import { conflict, invalid, notFound, forbidden } from "@/server/errors";
 import { diffRecords } from "@/lib/diff";
+import { treeOrder } from "@/lib/tree";
 
 export const DEFAULT_LEVELS = ["Client", "Contract / Project", "Property / Site", "Building", "Floor", "Zone / Area", "Room / Location"];
 
@@ -86,7 +87,20 @@ export async function listNodes(db: DbOrTx, actor: Actor, opts: { includeInactiv
     .innerJoin(locationLevels, eq(locationLevels.id, locationNodes.levelId))
     .where(and(eq(locationNodes.orgId, actor.orgId), visibility, opts.includeInactive ? undefined : eq(locationNodes.active, true)))
     .orderBy(asc(locationNodes.path));
-  return rows.map((r) => ({ ...r, inScope: canSeePath(actor, r.path) }));
+  return treeOrder(rows).map((r) => ({ ...r, inScope: canSeePath(actor, r.path) }));
+}
+
+/** Assets in each location, everything inside it included, keyed by location id. */
+export async function assetCountsByNode(db: DbOrTx, actor: Actor) {
+  assertCan(actor, "locations:view");
+  const rows = await db
+    .select({ path: assets.locationPath, n: count() })
+    .from(assets)
+    .where(and(eq(assets.orgId, actor.orgId), isNull(assets.archivedAt), scopeFilter(actor, assets.locationPath)))
+    .groupBy(assets.locationPath);
+  const out = new Map<string, number>();
+  for (const r of rows) for (const id of r.path.split("/").filter(Boolean)) out.set(id, (out.get(id) ?? 0) + r.n);
+  return out;
 }
 
 export type LocationNodeRow = Awaited<ReturnType<typeof listNodes>>[number];

@@ -12,11 +12,11 @@ export function healthHex(h: number | null | undefined) {
 }
 
 /** Ring gauge for a single headline score. */
-export function HealthRing({ h, size = 88, onDark = false, caption }: { h: number | null | undefined; size?: number; onDark?: boolean; caption?: string }) {
+export function HealthRing({ h, size = 88, onDark = false, caption, className }: { h: number | null | undefined; size?: number; onDark?: boolean; caption?: string; className?: string }) {
   const R = 42;
   const C = 2 * Math.PI * R;
   return (
-    <svg viewBox="0 0 100 100" width={size} height={size} className="shrink-0" role="img" aria-label={h == null ? "Health not scored" : `Health score ${h} out of 100`}>
+    <svg viewBox="0 0 100 100" width={size} height={size} className={cx("shrink-0", className)} role="img" aria-label={h == null ? "Health not scored" : `Health score ${h} out of 100`}>
       <circle cx="50" cy="50" r={R} fill="none" strokeWidth="9" stroke={onDark ? "rgb(255 255 255 / 0.14)" : "#EDF1F0"} />
       {h != null && <circle cx="50" cy="50" r={R} fill="none" strokeWidth="9" strokeLinecap="round" stroke={onDark && h >= 55 ? "#4FD1BD" : healthHex(h)} strokeDasharray={`${(h / 100) * C} ${C}`} transform="rotate(-90 50 50)" />}
       <text x="50" y={caption ? 54 : 60} textAnchor="middle" fill={onDark ? "#fff" : "#14211F"} style={{ fontSize: 28, fontWeight: 650 }}>{h ?? "–"}</text>

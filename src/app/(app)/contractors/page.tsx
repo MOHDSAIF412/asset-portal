@@ -27,13 +27,13 @@ export default async function ContractorsPage({ searchParams }: { searchParams: 
         {rows.length === 0 ? (
           <EmptyState title="No contractors yet">Add the companies you give work to. Then link their staff to them under Users.</EmptyState>
         ) : (
-          <Table>
+          <Table stack>
             <thead>
               <tr>
                 <th className={th}>Contractor</th>
                 <th className={th}>Trades</th>
                 <th className={th}>Sites</th>
-                <th className={th}>Compliance</th>
+                <th className={th}>Licence and insurance</th>
                 <th className={th}>Open work</th>
                 <th className={th}>Staff</th>
               </tr>
@@ -46,16 +46,22 @@ export default async function ContractorsPage({ searchParams }: { searchParams: 
                     <div className="font-mono text-[13px] text-muted">{c.code}</div>
                     {!c.active && <Badge tone="gray">Inactive</Badge>}
                   </td>
-                  <td className={`${td} text-sm`}>{c.trades ?? "—"}</td>
-                  <td className={`${td} max-w-64 text-[13px]`}>{c.sites.length ? c.sites.map((s) => s.label.split(" › ").slice(-1)[0]).join(", ") : "Any site"}</td>
-                  <td className={`${td} space-y-1`}>
-                    <div><ExpiryBadge date={c.tradeLicenceExpiry} what="Licence" /></div>
-                    <div><ExpiryBadge date={c.insuranceExpiry} what="Insurance" /></div>
+                  <td className={td} data-label="Trades">{c.trades ?? "—"}</td>
+                  <td className={`${td} max-w-64`} data-label="Sites">{c.sites.length ? c.sites.map((s) => s.label.split(" › ").slice(-1)[0]).join(", ") : "Any site"}</td>
+                  <td className={`${td} space-y-1`} data-label="Licence, insurance">
+                    {c.tradeLicenceExpiry || c.insuranceExpiry ? (
+                      <>
+                        <div><ExpiryBadge date={c.tradeLicenceExpiry} what="Licence" /></div>
+                        <div><ExpiryBadge date={c.insuranceExpiry} what="Insurance" /></div>
+                      </>
+                    ) : (
+                      <span className="text-muted">Not recorded</span>
+                    )}
                   </td>
-                  <td className={`${td} tabular-nums`}>
+                  <td className={td} data-label="Open work">
                     {c.openWorkOrders ? <Link href={`/work-orders?contractorId=${c.id}`} className="text-brand-600 hover:underline">{c.openWorkOrders}</Link> : 0}
                   </td>
-                  <td className={`${td} tabular-nums`}>{c.users}</td>
+                  <td className={td} data-label="Staff">{c.users}</td>
                 </tr>
               ))}
             </tbody>
