@@ -14,7 +14,7 @@ export async function registerSummary(db: DbOrTx, actor: Actor) {
       .from(assets)
       .where(where)
       .groupBy(col);
-  const [[totals], byStatus, byCondition, byCriticality, byClass, byStage, byCategory, bySite] = await Promise.all([
+  const [[totals], byStatus, byCondition, byCriticality, byClass, byStage, byCategory, bySite, matrix] = await Promise.all([
     db
       .select({
         total: sql<number>`count(*)::int`,
@@ -49,6 +49,12 @@ export async function registerSummary(db: DbOrTx, actor: Actor) {
       .groupBy(sql`1`)
       .orderBy(sql`2 desc`)
       .limit(12),
+    // Condition against criticality: which assets in poor shape are also the ones the site can't lose.
+    db
+      .select({ condition: assets.condition, criticality: assets.criticality, n: sql<number>`count(*)::int` })
+      .from(assets)
+      .where(where)
+      .groupBy(assets.condition, assets.criticality),
   ]);
   const labels = await pathLabels(db, bySite.map((s) => s.prefix));
   const toMap = (rows: { k: string; n: number }[]) => Object.fromEntries(rows.map((r) => [r.k, r.n]));
@@ -60,6 +66,7 @@ export async function registerSummary(db: DbOrTx, actor: Actor) {
     byClass: toMap(byClass),
     byStage: toMap(byStage),
     byCategory,
+    matrix,
     bySite: bySite.map((s) => ({ locationId: s.prefix.split("/").filter(Boolean).pop()!, label: labels.get(s.prefix) ?? "", n: s.n })),
   };
 }

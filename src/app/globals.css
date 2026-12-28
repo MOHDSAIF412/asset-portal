@@ -96,6 +96,24 @@ input[type="file"]::file-selector-button {
   color: var(--color-ink);
 }
 
+/* Tables marked `stack` become a list of small cards on phones instead of scrolling sideways. */
+@media screen and (max-width: 47.99rem) {
+  .stack-table, .stack-table > :is(tbody, tfoot) { display: block; }
+  .stack-table > thead { display: none; }
+  .stack-table > :is(tbody, tfoot) > tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.375rem; padding: 0.875rem 1.25rem; border-bottom: 1px solid var(--color-line); }
+  .stack-table > tbody:last-child > tr:last-child { border-bottom: 0; }
+  .stack-table > :is(tbody, tfoot) > tr > td { display: block; min-width: 0; max-width: none; padding: 0; border: 0; text-align: left; white-space: normal; }
+  .stack-table > :is(tbody, tfoot) > tr > td:empty, .stack-table > :is(tbody, tfoot) > tr > td[data-blank] { display: none; }
+  .stack-table > :is(tbody, tfoot) > tr > td.stack-first { order: -1; }
+  .stack-table > :is(tbody, tfoot) > tr > td[data-label] { display: flow-root; min-height: 1.25rem; padding-left: 7.25rem; }
+  .stack-table > :is(tbody, tfoot) > tr > td[data-label]::before { content: attr(data-label); float: left; width: 6.75rem; margin-left: -7.25rem; font-size: 0.8125rem; line-height: 1.25rem; color: var(--color-muted); }
+  /* Two facts a row with the heading above each, for cards that would otherwise run long. */
+  .stack-table.stack-pairs > tbody > tr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.625rem 1rem; }
+  .stack-table.stack-pairs > tbody > tr > td:not([data-label]) { grid-column: 1 / -1; }
+  .stack-table.stack-pairs > tbody > tr > td[data-label] { padding-left: 0; }
+  .stack-table.stack-pairs > tbody > tr > td[data-label]::before { float: none; display: block; width: auto; margin: 0 0 0.125rem; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }

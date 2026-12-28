@@ -100,7 +100,7 @@ export async function proposePlan(db: DbOrTx, actor: Actor, assetId: string, inp
     action: "replacement.propose",
     entityType: "asset",
     entityId: assetId,
-    summary: `Replacement of ${asset.assetCode} proposed for ${row.plannedYear} (${asset.currency} ${row.estimatedCost})`,
+    summary: `Replacement of ${asset.assetCode} proposed for ${row.plannedYear}${Number(row.estimatedCost) > 0 ? ` (${asset.currency} ${row.estimatedCost})` : ""}`,
     meta: { planId: row.id },
     ip,
   });

@@ -97,6 +97,11 @@ Look and layout live in a few files, so a change there reaches every screen:
 - `src/app/globals.css`: colours, type, radii and shadows as Tailwind tokens.
 - `src/components/ui.tsx`: buttons, cards, `StatStrip`, badges, tables, inputs.
 - `src/lib/navigation.ts` and `src/app/(app)/layout.tsx`: the menu and the Settings tabs.
+- `src/components/filter-bar.tsx`: the filter row above every list. On a phone it folds to search plus a
+  Filters button.
+- `<Table stack>` in `ui.tsx`: below 768 px each row becomes a card, and a cell shows its `data-label` as
+  the heading. `Place` and `AssetCell` keep locations and assets looking the same in every table.
+- `src/components/life-line.tsx`, `condition-matrix.tsx` and `lifecycle-charts.tsx`: the lifecycle pictures.
 
 Two rules keep it consistent. Petrol is the interface (links, primary buttons, focus); red, orange, amber
 and violet appear only where an asset or a job needs someone to act. Routine states stay grey with a

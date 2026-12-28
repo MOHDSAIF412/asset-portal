@@ -213,7 +213,8 @@ describe("A43 webhooks", () => {
   it("failures back off, give up after the last attempt, and can be retried by hand", async () => {
     await sendTestEvent(db, admin, hookId);
     status = 500;
-    let now = new Date();
+    // A second ahead: the database stamps the delivery in microseconds, so "now" in milliseconds can fall just before it.
+    let now = new Date(Date.now() + 1000);
     for (let i = 1; i <= MAX_ATTEMPTS; i++) {
       await dispatchWebhooks(db, { fetchImpl: fakeFetch, now });
       const [d] = await db.select().from(webhookDeliveries).where(and(eq(webhookDeliveries.webhookId, hookId), eq(webhookDeliveries.event, "ping")));

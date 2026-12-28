@@ -10,9 +10,11 @@ import { ppmStats } from "@/server/services/ppm";
 import { dueInspections } from "@/server/services/inspections";
 import { disposalStats } from "@/server/services/disposals";
 import { HealthRing } from "@/components/health";
-import { DecisionBand } from "@/components/lifecycle-charts";
+import { DecisionBand, STAGE_COLOR, STAGE_ORDER } from "@/components/lifecycle-charts";
 import { Alert, Card, cx, EmptyState, LinkButton, PageHeader, Stat, StatStrip } from "@/components/ui";
-import { CONDITION, CRITICALITY, OPERATIONAL_STATUS } from "@/lib/domain";
+import { ConditionMatrix } from "@/components/condition-matrix";
+import { OPERATIONAL_STATUS } from "@/lib/domain";
+import { STAGE_LABEL } from "@/lib/engine";
 
 export const metadata = { title: "Dashboard" };
 
@@ -25,8 +27,8 @@ function Bars({ rows, hrefFor, color }: { rows: { key: string; label: string; ti
     <ul className="-mx-2">
       {rows.map((r) => (
         <li key={r.key}>
-          <Link href={hrefFor(r.key)} title={r.title} className="grid grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_2.5rem] items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-slate-50">
-            <span className="truncate">{r.label}</span>
+          <Link href={hrefFor(r.key)} title={r.title} className="grid grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_2.5rem] items-center gap-3 rounded-md px-2 py-1.5 text-sm leading-snug hover:bg-slate-50 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_2.5rem]">
+            <span className="line-clamp-2">{r.label}</span>
             <span className="h-2.5"><span className="block h-full min-w-1 rounded-r" style={{ width: `${(r.n / max) * 100}%`, background: color?.[r.key] ?? "#1A8578" }} /></span>
             <span className="text-right font-semibold">{r.n.toLocaleString()}</span>
           </Link>
@@ -37,7 +39,6 @@ function Bars({ rows, hrefFor, color }: { rows: { key: string; label: string; ti
 }
 
 const STATUS_COLOR = { standby: "#8D9B97", under_repair: "#D9AE1E", out_of_service: "#C4321F", decommissioned: "#C3CECB", disposed: "#C3CECB", lost: "#7A5CC9" };
-const CONDITION_COLOR = { fair: "#D9AE1E", poor: "#EA8A2F", critical: "#C4321F", not_assessed: "#C3CECB" };
 
 type Task = { n: number; label: string; href: string; late?: boolean };
 
@@ -93,11 +94,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div className="space-y-5">
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
             <section className="flex flex-col justify-between gap-8 rounded-lg bg-brand-900 p-6 text-white sm:p-8">
-              <div className="flex flex-wrap items-center justify-between gap-6">
-                <div>
+              <div className="flex items-center justify-between gap-4 sm:gap-6">
+                <div className="min-w-0">
                   <Link href="/assets" className="group block">
                     <p className="text-sm text-white/75">Total assets</p>
-                    <p className="mt-1 text-6xl font-semibold leading-none tracking-[-0.03em] group-hover:text-brand-200">{t.toLocaleString()}</p>
+                    <p className="mt-1 text-5xl font-semibold leading-none tracking-[-0.03em] group-hover:text-brand-200 sm:text-6xl">{t.toLocaleString()}</p>
                   </Link>
                   <p className="mt-3 text-sm text-white/75">
                     <Link href="/assets?maintenanceClass=maintainable" className="hover:text-white hover:underline">{(s.byClass.maintainable ?? 0).toLocaleString()} maintainable</Link>
@@ -105,7 +106,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                     {s.totals.criticalEquip > 0 && <>, <Link href="/assets?criticalEquipment=yes" className="hover:text-white hover:underline">{s.totals.criticalEquip.toLocaleString()} critical equipment</Link></>}
                   </p>
                 </div>
-                {life && <HealthRing h={life.averageHealth} size={132} onDark caption="health" />}
+                {life && <HealthRing h={life.averageHealth} size={132} className="max-sm:h-24 max-sm:w-24" onDark caption="health" />}
               </div>
               {life && <DecisionBand counts={life.byRecommendation} />}
             </section>
@@ -141,18 +142,19 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             </StatStrip>
           )}
 
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-5 lg:grid-cols-2">
+            <Card title="Condition by criticality">
+              <ConditionMatrix cells={s.matrix} />
+            </Card>
             <Card title="Operational status">
               <Bars rows={fromMap(s.byStatus, OPERATIONAL_STATUS)} color={STATUS_COLOR} hrefFor={(k) => `/assets?operationalStatus=${k}`} />
+              {life && (
+                <>
+                  <h2 className="mb-2.5 mt-4 border-t border-line pt-4 text-[15px] font-semibold">Life stage</h2>
+                  <Bars rows={STAGE_ORDER.map((k) => ({ key: k, label: STAGE_LABEL[k], n: life.byStage[k] ?? 0 })).filter((r) => r.n > 0)} color={STAGE_COLOR} hrefFor={(k) => `/assets?stage=${k}&sort=risk&dir=desc`} />
+                </>
+              )}
             </Card>
-            <Card title="Condition">
-              <Bars rows={fromMap(s.byCondition, CONDITION)} color={CONDITION_COLOR} hrefFor={(k) => `/assets?condition=${k}`} />
-            </Card>
-            <Card title="Criticality" className="md:col-span-2 xl:col-span-1">
-              <Bars rows={fromMap(s.byCriticality, CRITICALITY)} hrefFor={(k) => `/assets?criticality=${k}`} />
-            </Card>
-          </div>
-          <div className="grid gap-5 md:grid-cols-2">
             <Card title="Assets by category">
               <Bars rows={s.byCategory.map((c) => ({ key: c.id, label: c.name, n: c.n }))} hrefFor={(k) => `/assets?categoryId=${k}`} />
             </Card>

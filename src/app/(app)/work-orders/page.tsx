@@ -4,19 +4,15 @@ import { requireActor } from "@/server/request";
 import { listWorkOrders, maintenanceStats, parseWoQuery } from "@/server/services/work-orders";
 import { ensurePpmGenerated } from "@/server/services/ppm";
 import { contractorOptions } from "@/server/services/contractors";
-import { btnClass, Card, EmptyState, inputBase, LinkButton, PageHeader, Pagination, Stat, StatStrip, Table, td, th } from "@/components/ui";
+import { Card, EmptyState, LinkButton, PageHeader, Pagination, Stat, StatStrip, Table, td, th } from "@/components/ui";
 import { PriorityBadge, WorkStatusBadge, workTypeLabel } from "@/components/status";
 import { WORK_PRIORITY, WORK_STATUS, WORK_TYPE } from "@/lib/domain";
 import { formatDate } from "@/lib/dates";
+import { FilterBar, filterSelect } from "@/components/filter-bar";
+import { Place, placeParts } from "@/components/place";
 
 export const metadata = { title: "Work orders" };
 type SP = Record<string, string | string[] | undefined>;
-
-const shortLoc = (l: string) => {
-  const parts = l.split(" › ");
-  const rest = parts.length > 3 ? parts.slice(2) : parts;
-  return rest.length > 3 ? `${rest[0]} › … › ${rest.slice(-2).join(" › ")}` : rest.join(" › ");
-};
 
 export default async function WorkOrdersPage({ searchParams }: { searchParams: Promise<SP> }) {
   const actor = await requireActor("maintenance:view");
@@ -33,7 +29,7 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
     <Stat label={label} value={n.toLocaleString()} alert={alert} href={`/work-orders${params({ ...Object.fromEntries(Object.keys(over).map((k) => [k, undefined])), mine: undefined, overdue: undefined, status: "active", ...over, page: 1 })}`} />
   );
   const sel = (name: string, label: string, opts: [string, string][], value?: string) => (
-    <select name={name} defaultValue={value ?? ""} aria-label={label} className={`${inputBase} w-auto`}>
+    <select name={name} defaultValue={value ?? ""} aria-label={label} className={filterSelect}>
       <option value="">{label}: all</option>
       {opts.map(([k, l]) => (
         <option key={k} value={k}>{l}</option>
@@ -54,10 +50,14 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
         {chip("Assigned to me", stats.mine, { mine: "1" })}
       </StatStrip>
       <Card pad={false}>
-        <form className="flex flex-wrap items-center gap-2 border-b border-line p-4">
-          <input name="q" defaultValue={q.q} placeholder="WO no., title, asset…" className={`${inputBase} w-44`} aria-label="Search" />
-          <select name="status" defaultValue={q.status} aria-label="Status" className={`${inputBase} w-auto`}>
-            <option value="active">Open, in progress, on hold</option>
+        <FilterBar
+          q={q.q ?? ""}
+          placeholder="WO no., title, asset…"
+          active={[q.workType, q.priority, q.contractorId, q.status !== "active" && q.status].filter(Boolean).length}
+          clearHref={q.q || q.workType || q.priority || q.contractorId || q.mine || q.overdue || q.status !== "active" ? "/work-orders" : undefined}
+        >
+          <select name="status" defaultValue={q.status} aria-label="Status" className={filterSelect}>
+            <option value="active">Not finished</option>
             <option value="all">All statuses</option>
             {Object.entries(WORK_STATUS).map(([k, l]) => (
               <option key={k} value={k}>{l}</option>
@@ -68,42 +68,40 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
           {!actor.contractorId && contractors.length > 0 && sel("contractorId", "Contractor", contractors.map((c) => [c.id, c.name]), q.contractorId)}
           {q.mine && <input type="hidden" name="mine" value="1" />}
           {q.overdue && <input type="hidden" name="overdue" value="1" />}
-          <button className={btnClass("primary")}>Apply</button>
-          {(q.q || q.workType || q.priority || q.contractorId || q.mine || q.overdue || q.status !== "active") && <Link href="/work-orders" className={btnClass("ghost")}>Clear</Link>}
-        </form>
+        </FilterBar>
         {res.rows.length === 0 ? (
           <EmptyState title={q.status === "active" && !q.q ? "No open work orders" : "Nothing matches"}>
             {q.status === "active" && !q.q ? "Raise one from here or from an asset's Maintenance tab. PPM schedules raise their own." : "Try another filter."}
           </EmptyState>
         ) : (
           <>
-            <ul className="divide-y divide-line md:hidden">
+            <ul className="divide-y divide-line xl:hidden">
               {res.rows.map((r) => (
                 <li key={r.wo.id}>
                   <Link href={`/work-orders/${r.wo.id}`} className="block px-5 py-3.5 hover:bg-slate-50">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs text-brand-600">{r.wo.woNumber}</span>
+                      <span className="font-mono text-[13px] text-brand-600">{r.wo.woNumber}</span>
                       <WorkStatusBadge v={r.wo.status} />
                     </div>
                     <p className="mt-1 font-medium">{r.wo.title}</p>
-                    <p className="text-xs text-muted">{r.assetCode} · {r.assetName}</p>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                    <p className="text-[13px] text-muted">{r.assetName}, {placeParts(r.locationLabel)[0]}</p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px]">
                       <PriorityBadge v={r.wo.priority} />
-                      {r.wo.dueBy && <span className={r.overdue ? "font-medium text-red-700" : "text-muted"}>Due {formatDate(r.wo.dueBy)}</span>}
+                      {r.wo.dueBy && <span className={r.overdue ? "font-medium text-red-700" : "text-muted"}>Due {formatDate(r.wo.dueBy)}{r.overdue && ", overdue"}</span>}
                     </div>
                   </Link>
                 </li>
               ))}
             </ul>
-            <div className="hidden md:block">
+            <div className="hidden xl:block">
               <Table>
                 <thead>
                   <tr>
                     <th className={th}>WO</th>
                     <th className={th}>Job</th>
                     <th className={th}>Asset</th>
-                    <th className={th}>Priority</th>
-                    <th className={th}>Status</th>
+                    <th className={th}>Location</th>
+                    <th className={th}>Status, priority</th>
                     <th className={th}>Due</th>
                     <th className={th}>Who</th>
                   </tr>
@@ -114,18 +112,21 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
                       <td className={td}>
                         <Link href={`/work-orders/${r.wo.id}`} className="whitespace-nowrap font-mono text-[13px] text-brand-600 hover:underline">{r.wo.woNumber}</Link>
                       </td>
-                      <td className={td}>
+                      <td className={`${td} min-w-56`}>
                         <Link href={`/work-orders/${r.wo.id}`} className="font-semibold hover:text-brand-600">{r.wo.title}</Link>
                         <div className="text-[13px] text-muted">{workTypeLabel(r.wo.workType)}</div>
                       </td>
                       <td className={td}>
                         <div>{r.assetName}</div>
-                        <div className="max-w-72 truncate text-[13px] text-muted" title={r.locationLabel}><span className="mr-2 font-mono">{r.assetCode}</span>{shortLoc(r.locationLabel)}</div>
+                        <div className="font-mono text-[13px] text-muted">{r.assetCode}</div>
                       </td>
-                      <td className={td}><PriorityBadge v={r.wo.priority} /></td>
-                      <td className={td}><WorkStatusBadge v={r.wo.status} /></td>
+                      <td className={`${td} max-w-44`}><Place label={r.locationLabel} /></td>
+                      <td className={`${td} space-y-1`}>
+                        <div><WorkStatusBadge v={r.wo.status} /></div>
+                        <div><PriorityBadge v={r.wo.priority} /></div>
+                      </td>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>
-                        {r.wo.status === "closed" ? <span className="text-muted">Done {formatDate(r.wo.completedOn)}</span> : r.wo.dueBy ? <span className={r.overdue ? "font-medium text-red-700" : ""}>{formatDate(r.wo.dueBy)}{r.overdue && " · overdue"}</span> : "—"}
+                        {r.wo.status === "closed" ? <span className="text-muted">Done {formatDate(r.wo.completedOn)}</span> : r.wo.dueBy ? <span className={r.overdue ? "font-medium text-red-700" : ""}>{formatDate(r.wo.dueBy)}{r.overdue && <span className="block text-[13px]">Overdue</span>}</span> : "—"}
                       </td>
                       <td className={`${td} text-[13px]`}>
                         {r.contractorName && <div>{r.contractorName}</div>}
