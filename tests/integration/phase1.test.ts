@@ -7,7 +7,7 @@ import { type Actor, loadActor } from "@/server/actor";
 import { createAsset, updateAsset, archiveAsset, restoreAsset, listAssets, getAssetProfile, addLifecycleEvent, approveLifecycleEvent } from "@/server/services/assets";
 import { createNode, updateNode, listNodes, addLevel, updateLevel } from "@/server/services/locations";
 import { saveField, saveCategory } from "@/server/services/categories";
-import { inviteUser, completeTokenPassword, setUserActive, saveRole, listRoles, updateUser, adminIssueReset } from "@/server/services/users";
+import { inviteUser, completeTokenPassword, setUserActive, saveRole, deleteRole, listRoles, listUsers, updateUser, adminIssueReset } from "@/server/services/users";
 import { previewImport, commitImport, exportAssets, errorReportCsv } from "@/server/services/import-export";
 import { registerSummary } from "@/server/services/dashboard";
 import { toAppError } from "@/server/errors";
@@ -160,6 +160,35 @@ describe("A3 server-side permissions and location scope", () => {
     await saveRole(db, admin, custom.id, { name: "Viewer plus", permissions: ["assets:view", "assets:create"] });
     expect(await code(createAsset(db, await actorFor(u.id), baseAsset(f, { name: "Now allowed" })))).toBe("ok");
     expect(roles.length).toBeGreaterThan(0);
+  });
+});
+
+describe("Managing roles", () => {
+  it("deletes only custom roles that nobody has", async () => {
+    const custom = await saveRole(db, admin, null, { name: "Short lived", permissions: ["assets:view", "settings:manage"] });
+    const u = await makeUser(orgId, "auditor");
+    const edit = (roleId: string) => updateUser(db, admin, u.id, { userCode: u.userCode, fullName: u.fullName, roleIds: [roleId], allLocations: false, locationIds: [f.siteA.id] });
+    await edit(custom.id);
+    const row = (await listUsers(db, admin)).find((x) => x.id === u.id)!;
+    expect(row.roles).toEqual([{ id: custom.id, name: "Short lived" }]);
+    expect(row.locations).toEqual(["Site A"]);
+    expect(await code(deleteRole(db, admin, custom.id))).toBe("conflict");
+    const auditor = (await listRoles(db, admin)).find((r) => r.code === "auditor")!;
+    await edit(auditor.id);
+    // org_admin lacks settings:manage, so can't delete a role that has it; an auditor can't delete at all
+    expect(await code(deleteRole(db, await actorFor((await makeUser(orgId, "org_admin")).id), custom.id))).toBe("forbidden");
+    expect(await code(deleteRole(db, await actorFor((await makeUser(orgId, "auditor")).id), custom.id))).toBe("forbidden");
+    expect(await code(deleteRole(db, admin, auditor.id))).toBe("forbidden");
+    expect(await code(deleteRole(db, admin, custom.id))).toBe("ok");
+    expect((await listRoles(db, admin)).some((r) => r.id === custom.id)).toBe(false);
+  });
+  it("saving a role keeps the permissions that have no tick box", async () => {
+    const role = (await listRoles(db, admin)).find((r) => r.code === "project_manager")!;
+    expect(role.permissions).toContain("approvals:approve");
+    await saveRole(db, admin, role.id, { name: role.name, permissions: ["assets:view"] });
+    const after = (await listRoles(db, admin)).find((r) => r.id === role.id)!;
+    expect(after.permissions).toContain("approvals:approve");
+    expect(after.permissions).not.toContain("assets:export");
   });
 });
 

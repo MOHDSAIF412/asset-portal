@@ -176,6 +176,40 @@ export const ROLE_UPGRADES: { level: number; role: string; permissions: Permissi
   { level: 3, role: "facilities_manager", permissions: grant(["replacement", "disposal"], ["create"]) },
 ];
 
+/**
+ * The permissions some page or service really checks. The roles page shows only these: a tick box for
+ * anything else would promise control that does not exist. A unit test compares this list with the code,
+ * so add a line here when a new check is written.
+ */
+export const CHECKED: Partial<Record<Module, Action[]>> = {
+  dashboard: ["view"],
+  assets: ["view", "create", "edit", "delete", "export"],
+  categories: ["view", "create", "edit", "manage"],
+  locations: ["view", "create", "edit", "manage"],
+  lifecycle: ["view", "create", "approve"],
+  maintenance: ["view", "create", "edit", "approve"],
+  ppm: ["view", "create", "edit"],
+  service_records: ["create"],
+  condition: ["view", "create", "edit"],
+  inspections: ["view", "create", "edit"],
+  documents: ["view", "create", "delete"],
+  warranty: ["view", "create", "edit", "delete"],
+  financials: ["view", "create", "edit"],
+  replacement: ["view", "create", "edit", "approve", "export"],
+  disposal: ["view", "create", "edit", "approve"],
+  contractors: ["view", "create", "edit"],
+  reports: ["view", "export"],
+  users: ["view", "create", "edit", "manage"],
+  audit: ["view"],
+  settings: ["manage"],
+  import_export: ["view", "create", "export"],
+  integrations: ["view", "create", "manage"],
+};
+export const isChecked = (p: string) => {
+  const [m, a] = p.split(":");
+  return Boolean(CHECKED[m as Module]?.includes(a as Action));
+};
+
 export function isPermission(p: string): p is Permission {
   const [m, a] = p.split(":");
   return m in MODULES && a in ACTIONS;

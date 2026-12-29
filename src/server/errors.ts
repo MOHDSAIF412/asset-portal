@@ -29,7 +29,7 @@ export function fromDbError(e: unknown): AppError | null {
     if (constraint.includes("sibling_code")) return conflict("A location with that code already exists under the same parent");
     if (constraint.includes("categories_org_code")) return conflict("That category code already exists");
     if (constraint.includes("disciplines_org_code")) return conflict("That discipline code already exists");
-    if (constraint.includes("roles_org_code")) return conflict("That role code already exists");
+    if (constraint.includes("roles_org_code")) return conflict("A role with that name already exists");
     if (constraint.includes("category_fields")) return conflict("That field key already exists on this category");
     return conflict("A record with those details already exists");
   }

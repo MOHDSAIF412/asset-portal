@@ -24,8 +24,15 @@ export function NavLink({ href, match, icon, children }: { href: string; match?:
   );
 }
 
-/** Horizontal section tabs (Settings). */
-export function TabLinks({ items, label }: { items: { href: string; label: string }[]; label: string }) {
+/** Shows the tabs of whichever section the current page belongs to. */
+export function SectionTabs({ sections }: { sections: { label: string; items: { href: string; label: string }[] }[] }) {
+  const path = usePathname();
+  const s = sections.find((x) => x.items.some((i) => under(path, i.href)));
+  return s && s.items.length > 1 ? <TabLinks label={s.label} items={s.items} /> : null;
+}
+
+/** Horizontal section tabs. */
+function TabLinks({ items, label }: { items: { href: string; label: string }[]; label: string }) {
   const path = usePathname();
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {

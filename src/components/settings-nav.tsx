@@ -1,10 +1,16 @@
 import { requireActor } from "@/server/request";
-import { TabLinks } from "./nav-link";
-import { settingsItems } from "@/lib/navigation";
+import { SectionTabs } from "./nav-link";
+import { peopleItems, settingsItems } from "@/lib/navigation";
 
-/** Tabs across every setup and administration page the user may open. */
+/** Tabs across the pages of one section: Users and roles, or the setup pages under Settings. */
 export async function SettingsNav() {
   const actor = await requireActor();
-  const items = settingsItems(actor.permissions);
-  return items.length > 1 ? <TabLinks label="Settings sections" items={items} /> : null;
+  return (
+    <SectionTabs
+      sections={[
+        { label: "Users and roles sections", items: peopleItems(actor.permissions) },
+        { label: "Settings sections", items: settingsItems(actor.permissions) },
+      ]}
+    />
+  );
 }
