@@ -21,7 +21,7 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
       <PageHeader title="Roles and permissions" subtitle="A role decides what someone can do. Which sites they can see is set on each user." />
       {sp.created === "1" && selected && <div className="mb-4"><Alert tone="green">Role created. Give it to people from their user page.</Alert></div>}
       {sp.deleted === "1" && <div className="mb-4"><Alert tone="green">Role deleted.</Alert></div>}
-      <RoleEditor roles={roles} role={selected} copyOf={copyOf} people={people} held={[...actor.permissions]} canManage={canManage} />
+      <RoleEditor picked={adding || roles.some((r) => r.id === sp.role)} roles={roles} role={selected} copyOf={copyOf} people={people} held={[...actor.permissions]} canManage={canManage} />
     </>
   );
 }

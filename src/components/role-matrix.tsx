@@ -8,16 +8,16 @@ import { ACTIONS, MODULES, isChecked } from "@/lib/permissions";
 
 type Role = { id: string; code: string; name: string; description: string | null; isSystem: boolean; permissions: string[]; userCount: number };
 type Person = { id: string; name: string; inactive: boolean };
-type Props = { roles: Role[]; role?: Role; copyOf?: Role; people: Person[]; held: string[]; canManage: boolean };
+type Props = { picked: boolean; roles: Role[]; role?: Role; copyOf?: Role; people: Person[]; held: string[]; canManage: boolean };
 
 const item = (on: boolean) => cx("block w-full px-5 py-2.5 text-left text-sm", on ? "bg-brand-50" : "hover:bg-slate-50");
 const ROWS = Object.entries(MODULES).filter(([m]) => Object.keys(ACTIONS).some((a) => isChecked(`${m}:${a}`)));
 
-/** The list of roles beside the selected one. No `role` means a new one, optionally started from `copyOf`. */
-export function RoleEditor({ roles, role, copyOf, people, held, canManage }: Props) {
+/** The list of roles beside the selected one; on phones one at a time, by whether a role was `picked`. No `role` means a new one, optionally started from `copyOf`. */
+export function RoleEditor({ picked, roles, role, copyOf, people, held, canManage }: Props) {
   return (
     <div className="grid items-start gap-5 grid-cols-[minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)]">
-      <Card pad={false} title="Roles">
+      <Card pad={false} title="Roles" className={picked ? "max-lg:hidden" : undefined}>
         <ul className="divide-y divide-line">
           {roles.map((r) => (
             <li key={r.id}>
@@ -34,12 +34,15 @@ export function RoleEditor({ roles, role, copyOf, people, held, canManage }: Pro
           )}
         </ul>
       </Card>
-      <RoleForm key={role?.id ?? `new-${copyOf?.id ?? ""}`} role={role} copyOf={copyOf} people={people} held={held} canManage={canManage} />
+      <div className={cx("min-w-0", !picked && "max-lg:hidden")}>
+        <Link href="/admin/roles" className="mb-3 inline-block text-sm text-brand-600 hover:underline lg:hidden">All roles</Link>
+        <RoleForm key={role?.id ?? `new-${copyOf?.id ?? ""}`} role={role} copyOf={copyOf} people={people} held={held} canManage={canManage} />
+      </div>
     </div>
   );
 }
 
-function RoleForm({ role, copyOf, people, held, canManage }: Omit<Props, "roles">) {
+function RoleForm({ role, copyOf, people, held, canManage }: Omit<Props, "roles" | "picked">) {
   const [state, action] = useActionState(saveRoleAction, {});
   const locked = role?.code === "super_admin" || !canManage;
   const ticked = (role ?? copyOf)?.permissions ?? [];
