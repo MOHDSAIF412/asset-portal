@@ -1,0 +1,21 @@
+# HTTPS front door for the online portal (docker-compose.online.yml).
+{$PORTAL_DOMAIN} {
+	encode zstd gzip
+
+	# The app accepts uploads up to 50 MB; refuse anything larger before it reaches the app.
+	request_body {
+		max_size 55MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Robots-Tag "noindex, nofollow"
+		# "?" sets it only if the app didn't: document downloads send their own, stricter policy.
+		?Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	# Caddy replaces any X-Forwarded-For a visitor sends with their real address, so the sign-in limit
+	# and the audit log can't be fooled. Don't add trusted_proxies unless a CDN really sits in front.
+	reverse_proxy app:3000
+}

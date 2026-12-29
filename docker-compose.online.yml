@@ -1,0 +1,41 @@
+# Adds HTTPS and internet-safe settings on top of docker-compose.yml. For a server, not for your own PC.
+# Used through COMPOSE_FILE in .env (scripts/server-setup.sh writes it), so plain `docker compose` commands
+# from the other guides work unchanged. Needs Docker Compose 2.24.4 or newer. See docs/GO-ONLINE.md.
+x-online-env: &onlineenv
+  PORTAL_ONLINE: "true"
+  PORTAL_DOMAIN: ${PORTAL_DOMAIN:?Set PORTAL_DOMAIN in .env, for example portal.example.com}
+  APP_URL: https://${PORTAL_DOMAIN}
+  COOKIE_SECURE: "true"
+  APP_SECRET: ${APP_SECRET:?Set APP_SECRET in .env (32 or more random characters)}
+
+services:
+  migrate:
+    environment: *onlineenv
+
+  app:
+    environment: *onlineenv
+    # Only Caddy can reach the app. Otherwise plain http on port 3000 would be open to the internet.
+    ports: !reset []
+
+  # Gets and renews the HTTPS certificate by itself, and passes requests on to the app.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PORTAL_DOMAIN: ${PORTAL_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Holds the certificates. Losing it is harmless, but re-issuing too often hits Let's Encrypt limits.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:
