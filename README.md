@@ -110,6 +110,19 @@ Two rules keep it consistent. Petrol is the interface (links, primary buttons, f
 and violet appear only where an asset or a job needs someone to act. Routine states stay grey with a
 coloured dot, and criticality is a level meter because it describes the asset rather than raising an alarm.
 
+### Insights and forecasts
+
+`/insights` and the Forecast tab on each asset use only the portal's own records. No outside service is
+called and no key is needed.
+
+- `src/lib/deterioration.ts`: wear rate from an asset's own condition grades, blended with its design life.
+- `src/lib/forecast.ts`: chance of a breakdown (gamma-Poisson model: peers' rate, corrected by the asset's own
+  record over three years), a check of last year's forecast against what happened, and health for ten years
+  if the asset is kept, overhauled or replaced. Forecasts start once five breakdowns are on record.
+- `src/lib/ask.ts`: turns a plain-English question into filters. Words it did not use are always shown.
+- `src/server/services/insights.ts`: patterns (weak models, repeat failures, doubtful grades, fast wear).
+- API: `GET /api/v1/insights`, `GET /api/v1/insights?q=…`, `GET /api/v1/assets/{id}/forecast`.
+
 Key rules enforced in the **database**, not just the app:
 - `lifecycle_events` and `audit_logs` are append-only (UPDATE/DELETE raise an error). The only allowed
   update is the one-time approval stamp on an event that needs approval.

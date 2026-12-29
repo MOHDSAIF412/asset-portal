@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeftRight, Bell, CalendarClock, ChartColumn, ClipboardCheck, ClipboardList, FileUp, HardHat, HeartPulse, LayoutDashboard, PackageX, Search, Settings, ShieldCheck, Stamp, Boxes } from "lucide-react";
+import { ArrowLeftRight, Bell, CalendarClock, ChartColumn, ClipboardCheck, ClipboardList, FileUp, HardHat, HeartPulse, LayoutDashboard, PackageX, Search, Settings, ShieldCheck, Sparkles, Stamp, Boxes } from "lucide-react";
 import { requireActor } from "@/server/request";
 import { logoutAction } from "@/app/actions/auth";
 import { MobileNav, NavLink } from "@/components/nav-link";
@@ -36,6 +36,7 @@ const NAV: { section?: string; items: Item[] }[] = [
     section: "Lifecycle",
     items: [
       { href: "/lifecycle", label: "Lifecycle", icon: HeartPulse, perm: "lifecycle:view" },
+      { href: "/insights", label: "Insights", icon: Sparkles, perm: "lifecycle:view" },
       { href: "/replacement", label: "Replacement", icon: ArrowLeftRight, perm: "replacement:view" },
       { href: "/warranties", label: "Warranties", icon: ShieldCheck, perm: "warranty:view" },
       { href: "/disposals", label: "Disposals", icon: PackageX, perm: "disposal:view" },

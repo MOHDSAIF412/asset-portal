@@ -9,8 +9,11 @@
  *   so a missing input never counts as good or bad.
  * - Recommendation is the most severe rule that fires: replace > plan > overhaul > monitor > maintain.
  *   Every rule that fires is listed with its reason, so the result can be checked by hand.
+ * - Wear trend (deterioration.ts) plans a replacement early when the asset's own grades are falling fast.
+ * - Confidence says how much of the evidence the result needs is on record, and what is missing.
  */
 import { addMonths, daysBetween, formatDate, parseIsoDate } from "./dates";
+import { CLEAR_DROP, GRADE_LIFE_FACTOR, wearTrend, type GradePoint, type WearTrend } from "./deterioration";
 
 export type Recommendation = "replace" | "plan" | "overhaul" | "monitor" | "maintain" | "retired";
 export type Stage = "early_life" | "useful_life" | "ageing" | "end_of_life" | "beyond_design_life" | "unknown_age" | "retired";
@@ -35,8 +38,6 @@ export const STAGE_LABEL: Record<Stage, string> = {
   retired: "Retired",
 };
 export const CONDITION_GRADE_LABEL: Record<number, string> = { 1: "Very good", 2: "Good", 3: "Fair", 4: "Poor", 5: "Very poor" };
-/** Share of design life an asset in this grade still has (prototype CONDF). */
-const GRADE_LIFE_FACTOR: Record<number, number> = { 1: 0.9, 2: 0.7, 3: 0.45, 4: 0.2, 5: 0.05 };
 const RANK: Record<Recommendation, number> = { retired: -1, maintain: 0, monitor: 1, overhaul: 2, plan: 3, replace: 4 };
 
 export type EngineSettings = {
@@ -55,6 +56,8 @@ export type EngineSettings = {
     staleConditionDays: number;
     /** Warranty within this many days of expiry is flagged. */
     warrantyWarnDays: number;
+    /** Plan replacement when the asset's own grades show it reaching poor condition within this many months. */
+    trendPlanMonths: number;
   };
   weights: { condition: number; life: number; ppm: number; reliability: number };
   environmentFactors: Record<Environment, number>;
@@ -62,7 +65,7 @@ export type EngineSettings = {
 };
 
 export const DEFAULT_ENGINE_SETTINGS: EngineSettings = {
-  thresholds: { planLifePct: 85, replaceCost12Pct: 50, planCost36Pct: 30, planBreakdowns12: 4, overhaulLifePct: 70, staleConditionDays: 400, warrantyWarnDays: 90 },
+  thresholds: { planLifePct: 85, replaceCost12Pct: 50, planCost36Pct: 30, planBreakdowns12: 4, overhaulLifePct: 70, staleConditionDays: 400, warrantyWarnDays: 90, trendPlanMonths: 24 },
   weights: { condition: 40, life: 25, ppm: 20, reliability: 15 },
   environmentFactors: { indoor: 1, outdoor: 0.9, harsh: 0.8 },
   criticalityFactors: { critical: 2, high: 1.5, medium: 1, low: 0.6 },
@@ -106,6 +109,8 @@ export type EngineInput = {
   environment: Environment;
   conditionGrade: number | null;
   conditionDate: string | null;
+  /** Every condition grade on record, for the wear trend. Leave out when only the current grade is known. */
+  conditionHistory?: GradePoint[];
   criticality: Criticality;
   replacementCost: number | null;
   ppmDates: string[];
@@ -118,6 +123,9 @@ export type EngineInput = {
 
 export type Reason = { level: Exclude<Recommendation, "retired">; text: string };
 export type PpmStatus = { recorded: boolean; frequencyMonths: number; last: string | null; next: string | null; overdueDays: number | null; expected12: number; done12: number; compliance: number };
+
+export type EvidenceKey = "condition" | "fresh" | "start" | "life" | "ppm" | "trend";
+export type Confidence = { score: number; level: "high" | "medium" | "low"; missing: EvidenceKey[] };
 
 export type EngineResult = {
   ageYears: number | null;
@@ -140,10 +148,33 @@ export type EngineResult = {
   replacementYear: number | null;
   /** (100 − health) × criticality factor. Higher = look at it first. */
   risk: number | null;
+  trend: WearTrend;
+  confidence: Confidence | null;
 };
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const aed = (n: number) => `AED ${Math.round(n).toLocaleString("en-US")}`;
+/** Weighted mean of the scores that exist. Reliability alone is not enough to call an asset healthy. */
+export function healthFromScores(scores: Record<keyof EngineSettings["weights"], number | null>, w: EngineSettings["weights"]): number | null {
+  let wt = 0;
+  let tot = 0;
+  for (const [k, v] of Object.entries(scores) as [keyof typeof scores, number | null][]) {
+    if (v == null) continue;
+    wt += w[k];
+    tot += w[k] * v;
+  }
+  const informative = scores.condition != null || scores.life != null || scores.ppm != null;
+  return wt && informative ? tot / wt : null;
+}
+
+/** How much each piece of evidence matters to the result, in points. Pieces that don't apply are left out. */
+const EVIDENCE: Record<EvidenceKey, number> = { condition: 30, start: 20, life: 15, ppm: 15, fresh: 10, trend: 10 };
+function confidenceOf(have: Partial<Record<EvidenceKey, boolean>>): Confidence {
+  const keys = (Object.keys(EVIDENCE) as EvidenceKey[]).filter((k) => have[k] !== undefined);
+  const score = Math.round((keys.reduce((a, k) => a + (have[k] ? EVIDENCE[k] : 0), 0) / keys.reduce((a, k) => a + EVIDENCE[k], 0)) * 100);
+  return { score, level: score >= 80 ? "high" : score >= 50 ? "medium" : "low", missing: keys.filter((k) => !have[k]) };
+}
+
 /** Calendar years between two dates (whole months plus the leftover days), so anniversaries are exact. */
 function yearsBetween(a: string, b: string) {
   const x = parseIsoDate(a)!;
@@ -200,17 +231,13 @@ export function evaluate(i: EngineInput, s: EngineSettings = DEFAULT_ENGINE_SETT
     ppm: ppm?.recorded ? ppm.compliance * 100 : null,
     reliability: i.retired ? null : Math.max(0, 100 - bd12 * 20),
   };
-  const w = s.weights;
-  let wt = 0;
-  let tot = 0;
-  for (const [k, v] of Object.entries(scores) as [keyof typeof scores, number | null][]) {
-    if (v == null) continue;
-    wt += w[k];
-    tot += w[k] * v;
-  }
-  // Reliability alone (no condition, no age, no PPM) is not enough to call an asset healthy.
-  const informative = scores.condition != null || scores.life != null || scores.ppm != null;
-  const health = i.retired || !wt || !informative ? null : Math.round(tot / wt);
+  const raw = i.retired ? null : healthFromScores(scores, s.weights);
+  const health = raw == null ? null : Math.round(raw);
+
+  // The current grade is the last word: an edit made without an assessment still ends the history.
+  const history = [...(i.conditionHistory ?? [])].sort((a, b) => a.date.localeCompare(b.date));
+  if (grade && history.at(-1)?.grade !== grade) history.push({ date: i.conditionDate && i.conditionDate <= t && i.conditionDate >= (history.at(-1)?.date ?? "") ? i.conditionDate : t, grade });
+  const trend = wearTrend(grade ? history : [], adjLife, t);
 
   const stage: Stage = i.retired
     ? "retired"
@@ -244,6 +271,9 @@ export function evaluate(i: EngineInput, s: EngineSettings = DEFAULT_ENGINE_SETT
     if (repl != null && c36 > 0 && c36 >= (th.planCost36Pct / 100) * repl && !replNow)
       fire("plan", `Repairs over 3 years (${aed(c36)}) are ${pct(c36 / repl)} of replacement cost; the trigger is ${th.planCost36Pct}%.`);
     if (bd12 >= th.planBreakdowns12) fire("plan", `${bd12} breakdowns in 12 months; the trigger is ${th.planBreakdowns12}.`);
+    // Only on a clear fall in this asset's own grades; the design curve alone is already covered by the life rule.
+    if (grade != null && grade <= 3 && trend.measuredRate && trend.drop >= CLEAR_DROP && trend.poorOn && trend.poorOn <= addMonths(t, th.trendPlanMonths)!)
+      fire("plan", `Condition is falling fast: its last ${trend.points} grades point to poor condition by ${formatDate(trend.poorOn)}.`);
     if (grade === 3 && lifeUsed != null && lifeUsed < th.overhaulLifePct / 100)
       fire("overhaul", `Fair condition with ${pct(1 - lifeUsed)} of design life left: an overhaul should restore it.`);
     if (bd12 >= 2 && bd12 < th.planBreakdowns12) fire("monitor", `${bd12} breakdowns in 12 months: find the root cause.`);
@@ -299,6 +329,17 @@ export function evaluate(i: EngineInput, s: EngineSettings = DEFAULT_ENGINE_SETT
     flags,
     replacementYear,
     risk,
+    trend,
+    confidence: i.retired
+      ? null
+      : confidenceOf({
+          condition: grade != null,
+          fresh: grade != null && i.conditionDate != null && (daysBetween(i.conditionDate, t) ?? 0) <= th.staleConditionDays,
+          start: start != null,
+          life: Boolean(i.designLifeYears),
+          ppm: ppm ? ppm.recorded : undefined,
+          trend: trend.measuredRate != null,
+        }),
   };
 }
 
