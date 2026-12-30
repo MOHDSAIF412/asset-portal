@@ -405,6 +405,18 @@ async function main() {
     await wo.waitFor({ timeout: 8000 });
     await shot(page, "16-ppm");
   });
+  await step("yearly planner shows next year's visits, and a month opens its list", async () => {
+    const next = new Date().getUTCFullYear() + 1;
+    await page.goto(`${BASE}/`);
+    await page.getByRole("link", { name: "Yearly planner" }).first().click();
+    await page.getByRole("heading", { name: "Yearly planner" }).waitFor({ timeout: 8000 });
+    await page.getByRole("link", { name: String(next), exact: true }).click();
+    await page.getByRole("link", { name: new RegExp(`^June ${next}: \\d+ visit`) }).click();
+    await page.getByRole("heading", { name: `June ${next}` }).waitFor({ timeout: 8000 });
+    await expectText(page, "Monthly AHU service");
+    if (/AED/.test(await page.locator("main").innerText())) throw new Error("a cost is shown on the planner");
+    await shot(page, "16b-planner");
+  });
   await step("dashboard shows the maintenance figures", async () => {
     await page.goto(`${BASE}/`);
     await expectText(page, "Open work orders");
