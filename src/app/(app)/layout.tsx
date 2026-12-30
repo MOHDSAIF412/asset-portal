@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeftRight, Bell, CalendarClock, ChartColumn, ClipboardCheck, ClipboardList, FileUp, HardHat, HeartPulse, LayoutDashboard, PackageX, Search, Settings, ShieldCheck, Sparkles, Stamp, Boxes, Users } from "lucide-react";
+import { ArrowLeftRight, Bell, CalendarClock, CalendarRange, ChartColumn, ClipboardCheck, ClipboardList, FileUp, HardHat, HeartPulse, LayoutDashboard, PackageX, Search, Settings, ShieldCheck, Sparkles, Stamp, Boxes, Users } from "lucide-react";
 import { requireActor } from "@/server/request";
 import { logoutAction } from "@/app/actions/auth";
 import { MobileNav, NavLink } from "@/components/nav-link";
@@ -10,6 +10,7 @@ import type { Actor } from "@/server/actor";
 import { db } from "@/server/db";
 import { unreadCount } from "@/server/services/notifications";
 import { canSeeApprovals } from "@/server/services/approvals";
+import { canSeePlanner } from "@/server/services/planner";
 
 type Item = { href: string; label: string; icon: typeof Bell; perm: Permission; show?: (a: Actor) => boolean };
 const NAV: { section?: string; items: Item[] }[] = [
@@ -19,6 +20,7 @@ const NAV: { section?: string; items: Item[] }[] = [
       { href: "/assets", label: "Asset register", icon: Boxes, perm: "assets:view" },
       // Reached from the register's own buttons; listed only for someone who can't open the register.
       { href: "/assets/import", label: "Import and export", icon: FileUp, perm: "import_export:view", show: (a) => a.permissions.has("import_export:view") && !a.permissions.has("assets:view") },
+      { href: "/planner", label: "Yearly planner", icon: CalendarRange, perm: "ppm:view", show: canSeePlanner },
       { href: "/reports", label: "Reports", icon: ChartColumn, perm: "reports:view" },
     ],
   },

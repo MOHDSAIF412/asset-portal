@@ -110,6 +110,17 @@ Two rules keep it consistent. Petrol is the interface (links, primary buttons, f
 and violet appear only where an asset or a job needs someone to act. Routine states stay grey with a
 coloured dot, and criticality is a level meter because it describes the asset rather than raising an alarm.
 
+### Yearly planner
+
+`/planner` puts one year on one page: a calendar of maintenance visits and warranty end dates, a list for the
+chosen month, and the replacements for that year. It stores nothing of its own.
+
+- Visits that already have a work order come from the work order. Later ones are worked out from each active
+  PPM schedule with the rule the schedule itself moves on by (`visitDates` in `src/lib/planner.ts`).
+- Replacements are planned by year, so they are listed for the year and never given a day. Open plans from
+  earlier years, and assets past the engine's replacement year, count in the current year.
+- Each part follows the permission of its own page (`ppm:view`, `warranty:view`, `replacement:view`).
+
 ### Insights and forecasts
 
 `/insights` and the Forecast tab on each asset use only the portal's own records. No outside service is
