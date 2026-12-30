@@ -13,7 +13,7 @@ import { CONDITION_GRADE_LABEL, RECOMMENDATION_LABEL, STAGE_LABEL } from "@/lib/
 import { getEvaluation, loadEngineSettings } from "@/server/services/lifecycle";
 import { assetForecast } from "@/server/services/insights";
 import { assetParts } from "@/server/services/parts";
-import { NEEDS_ACTION, PART_MODELS, partsSummary } from "@/lib/parts";
+import { needsAction, PART_MODELS, partsSummary } from "@/lib/parts";
 import { PartsViewer } from "@/components/parts/parts-viewer";
 import { AssetForecastPanel } from "@/components/asset-forecast";
 import { listAssessments } from "@/server/services/condition";
@@ -166,7 +166,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
 
       {tab === "overview" && (
         <div className="grid gap-5 lg:grid-cols-3">
-          {parts?.parts.some((x) => NEEDS_ACTION.has(x.status)) && (
+          {parts?.parts.some(needsAction) && (
             <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg bg-brand-950 px-5 py-4 text-white shadow-card lg:col-span-3">
               <p className="min-w-0 text-sm"><strong className="font-semibold">Parts:</strong> {partsSummary(parts.parts)}</p>
               <LinkButton href={`/assets/${a.id}?tab=parts`}>See them in 3D</LinkButton>
@@ -298,7 +298,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
       )}
 
       {tab === "parts" && (parts ? (
-        <PartsViewer asset={{ id: a.id, code: a.assetCode, name: a.name }} model={parts.model} parts={parts.parts} today={today} canRecord={can("condition:create")} canVoid={can("condition:edit")} />
+        <PartsViewer asset={{ id: a.id, code: a.assetCode, name: a.name }} model={parts.model} parts={parts.parts} today={today} canRecord={can("condition:create")} canVoid={can("condition:edit")} canRaise={can("maintenance:create")} />
       ) : (
         <Card>
           <EmptyState title="No 3D drawing for this kind of asset" action={actor.permissions.has("assets:edit") && !a.archivedAt ? <LinkButton href={`/assets/${a.id}/edit`}>Change the category</LinkButton> : undefined}>

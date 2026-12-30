@@ -2,9 +2,13 @@
  * Draws an asset's parts as a hologram or a blueprint. Plain three.js, no React: the viewer creates one,
  * feeds it part looks, and asks where each part is on screen so it can place the labels.
  * Solid surface = someone checked the part. Striped, see-through surface = estimated from age.
+ *
+ * A part is a group of pieces: its body and one piece per component. Pulling the drawing apart moves the
+ * parts; opening one part moves its pieces and fades its body and everything else.
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Axis, Drawing, Shape, Vec } from "@/lib/part-shapes";
 
 export type Look = { color: string; solid: boolean; alert: boolean; /** Higher is drawn over the rest, so a bad part shows through what covers it. */ order: number };
@@ -21,7 +25,7 @@ const vertex = /* glsl */ `
     gl_Position = projectionMatrix * v;
   }`;
 const fragment = /* glsl */ `
-  uniform vec3 uColor; uniform float uSolid, uAlert, uDim, uFlat, uTime, uShell, uFocus;
+  uniform vec3 uColor; uniform float uSolid, uAlert, uDim, uFlat, uTime, uFocus, uFaint;
   varying vec3 vN; varying vec3 vV; varying vec3 vW;
   void main() {
     float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.6);
@@ -32,50 +36,123 @@ const fragment = /* glsl */ `
     float solid = 0.78 + rim * 0.2;
     float a = mix(ghost, solid, uSolid);
     a = mix(a, mix(0.05 + uAlert * stripe * 0.38, 0.62, uSolid), uFlat);
-    a *= mix(1.0, 0.3, uShell);
+    a *= uFaint;
     a += uFocus * (0.14 + 0.08 * sin(uTime * 4.0));
-    a *= mix(1.0, 0.16, uDim);
+    a *= mix(1.0, 0.05, uDim);
     vec3 c = uColor * mix(1.0, light, uSolid) + rim * 0.25 * (1.0 - uFlat);
     gl_FragColor = vec4(c, clamp(a, 0.0, 0.96));
     #include <colorspace_fragment>
   }`;
 
-/** `home` is the middle of the whole part, `anchor` the middle of its biggest solid, where the label points. */
-type Part = { key: string; group: THREE.Group; home: THREE.Vector3; anchor: THREE.Vector3; apart: THREE.Vector3; mat: THREE.ShaderMaterial; shellMat: THREE.ShaderMaterial; line: THREE.LineBasicMaterial; box: THREE.Box3; look: Look; dim: number };
+type Piece = {
+  key: string;
+  group: THREE.Group;
+  /** Middle of the biggest solid, where the label points. */
+  anchor: THREE.Vector3;
+  box: THREE.Box3;
+  /** Where it goes when its part is opened. */
+  open: THREE.Vector3;
+  mat: THREE.ShaderMaterial;
+  shellMat: THREE.ShaderMaterial;
+  line: THREE.LineBasicMaterial;
+  look: Look;
+  dim: number;
+  faint: number;
+};
+type Part = { key: string; group: THREE.Group; pieces: Piece[]; anchor: THREE.Vector3; box: THREE.Box3; apart: THREE.Vector3; opened: number };
 
 const turn = (o: THREE.Object3D, axis: Axis) => {
   if (axis === "x") o.rotation.z = Math.PI / 2;
   if (axis === "z") o.rotation.x = Math.PI / 2;
 };
+const placed = (at: Vec, axis?: Axis) => {
+  const o = new THREE.Object3D();
+  o.position.set(...at);
+  if (axis) turn(o, axis);
+  o.updateMatrix();
+  return o.matrix;
+};
+const tube = (pts: THREE.Vector3[], r: number, steps: number, sides = 8) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.12), steps, r, sides);
 
+type Solid = { geo: THREE.BufferGeometry; m: THREE.Matrix4; edge: number };
 /** Solids for one shape, with the angle above which an edge is drawn. */
-function build(s: Shape): { geo: THREE.BufferGeometry; at: Vec; axis?: Axis; edge: number }[] {
+function build(s: Exclude<Shape, { kind: "fan" }>): Solid[] {
   switch (s.kind) {
     case "box":
-      return [{ geo: new THREE.BoxGeometry(...s.size), at: s.at, edge: 1 }];
+      return [{ geo: new THREE.BoxGeometry(...s.size), m: placed(s.at), edge: 1 }];
     case "cyl":
-      return [{ geo: new THREE.CylinderGeometry(s.r2 ?? s.r, s.r, s.len, s.r > 0.3 ? 40 : 20), at: s.at, axis: s.axis, edge: 30 }];
+      return [{ geo: new THREE.CylinderGeometry(s.r2 ?? s.r, s.r, s.len, s.r > 0.3 ? 40 : 18), m: placed(s.at, s.axis), edge: 30 }];
     case "ring": {
-      const geo = new THREE.TorusGeometry(s.r, s.tube, 8, 44);
+      const geo = new THREE.TorusGeometry(s.r, s.tube, 8, 40);
       geo.rotateX(Math.PI / 2);
-      return [{ geo, at: s.at, axis: s.axis, edge: 80 }];
+      return [{ geo, m: placed(s.at, s.axis), edge: 80 }];
     }
     case "pipe": {
-      const path = new THREE.CurvePath<THREE.Vector3>();
       const pts = s.points.map((p) => new THREE.Vector3(...p));
-      if (pts.length === 2) path.add(new THREE.LineCurve3(pts[0], pts[1]));
-      else path.add(new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.12));
-      return [{ geo: new THREE.TubeGeometry(path as unknown as THREE.Curve<THREE.Vector3>, pts.length === 2 ? 1 : 40, s.r, 10), at: [0, 0, 0], edge: 40 }];
+      const geo = pts.length === 2 ? new THREE.TubeGeometry(new THREE.LineCurve3(pts[0], pts[1]) as unknown as THREE.Curve<THREE.Vector3>, 1, s.r, 10) : tube(pts, s.r, 36, 10);
+      return [{ geo, m: new THREE.Matrix4(), edge: 40 }];
     }
     case "fins": {
       const [w, h, d] = s.size;
       const step = w / s.count;
-      return Array.from({ length: s.count }, (_, i) => ({ geo: new THREE.BoxGeometry(step * 0.45, h, d), at: [s.at[0] - w / 2 + step * (i + 0.5), s.at[1], s.at[2]] as Vec, edge: 1 }));
+      return Array.from({ length: s.count }, (_, i) => ({ geo: new THREE.BoxGeometry(step * 0.4, h, d), m: placed([s.at[0] - w / 2 + step * (i + 0.5), s.at[1], s.at[2]]), edge: 1 }));
     }
-    case "fan":
-      return [];
+    case "rotor": {
+      // A cylinder whose radius follows the lobes, turning along its length when twisted.
+      const geo = new THREE.CylinderGeometry(s.r, s.r, s.len, Math.min(160, Math.max(48, s.lobes * 6)), s.twist ? 24 : 1);
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+        const wave = (1 + Math.cos(s.lobes * Math.atan2(z, x) + (y / s.len) * s.twist * s.lobes)) / 2;
+        const k = 1 - s.depth * (1 - wave);
+        p.setXYZ(i, x * k, y, z * k);
+      }
+      geo.computeVertexNormals();
+      return [{ geo, m: placed(s.at, s.axis), edge: 34 }];
+    }
+    case "tubes":
+      // Sunflower spacing fills the circle evenly for any number of tubes.
+      return Array.from({ length: s.count }, (_, i) => {
+        const [d, a] = [s.r * Math.sqrt((i + 0.5) / s.count), i * 2.39996];
+        const geo = new THREE.CylinderGeometry(s.tube, s.tube, s.len, 8);
+        geo.translate(d * Math.cos(a), 0, d * Math.sin(a));
+        return { geo, m: placed(s.at, s.axis), edge: 60 };
+      });
+    case "bolts":
+      return Array.from({ length: s.count }, (_, i) => {
+        const a = (i / s.count) * Math.PI * 2;
+        const geo = new THREE.CylinderGeometry(s.size, s.size, s.size * 1.8, 6);
+        geo.translate(s.r * Math.cos(a), 0, s.r * Math.sin(a));
+        return { geo, m: placed(s.at, s.axis), edge: 1 };
+      });
+    case "spring": {
+      const n = s.turns * 14;
+      const pts = Array.from({ length: n + 1 }, (_, i) => new THREE.Vector3(Math.cos((i / 14) * Math.PI * 2) * s.r, (i / n - 0.5) * s.len, Math.sin((i / 14) * Math.PI * 2) * s.r));
+      return [{ geo: tube(pts, s.tube, n, 6), m: placed(s.at, s.axis), edge: 80 }];
+    }
+    case "volute": {
+      // The casing grows as it goes round, then runs straight up to the outlet.
+      const at = (t: number) => s.r * (1 + 0.42 * t);
+      const shape = new THREE.Shape();
+      shape.moveTo(at(1), 0);
+      shape.lineTo(at(1), s.r * 1.6);
+      shape.lineTo(at(0) * 0.45, s.r * 1.6);
+      for (let i = 0; i <= 40; i++) {
+        const a = Math.PI * 0.36 + (i / 40) * Math.PI * 1.64;
+        shape.lineTo(Math.cos(a) * at(i / 40), Math.sin(a) * at(i / 40));
+      }
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: s.depth, bevelEnabled: false, curveSegments: 1 });
+      geo.translate(0, 0, -s.depth / 2);
+      if (s.axis === "x") geo.rotateY(Math.PI / 2);
+      return [{ geo, m: placed(s.at), edge: 25 }];
+    }
   }
 }
+
+const volume = (b: THREE.Box3) => {
+  const s = b.getSize(new THREE.Vector3());
+  return s.x * s.y * s.z;
+};
 
 export class PartScene {
   private renderer: THREE.WebGLRenderer;
@@ -99,6 +176,8 @@ export class PartScene {
   private flight: { from: THREE.Vector3; to: THREE.Vector3; targetFrom: THREE.Vector3; targetTo: THREE.Vector3; t: number } | null = null;
   private mode: ViewMode = "hologram";
   private side: Side = "front";
+  /** The part that is opened, and the piece picked in it. */
+  private opened: Part | null = null;
   private selected: string | null = null;
   private turning: boolean;
   private resizer: ResizeObserver;
@@ -142,69 +221,106 @@ export class PartScene {
   }
 
   private addParts(d: Drawing) {
-    const byPart = new Map<string, Shape[]>();
-    for (const s of d.shapes) byPart.set(s.part, [...(byPart.get(s.part) ?? []), s]);
-    for (const [key, shapes] of byPart) {
-      const uniforms = () => ({ uColor: { value: new THREE.Color("#4FD1BD") }, uSolid: { value: 0 }, uAlert: { value: 0 }, uDim: { value: 0 }, uFlat: { value: 0 }, uTime: { value: 0 }, uShell: { value: 0 }, uFocus: { value: 0 } });
-      const mat = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: fragment, uniforms: uniforms(), transparent: true, depthWrite: false, side: THREE.DoubleSide });
-      const shellMat = mat.clone();
-      shellMat.uniforms.uShell.value = 1;
-      const line = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.7 });
-      const group = new THREE.Group();
-      const add = (geo: THREE.BufferGeometry, into: THREE.Object3D, edge: number, shell: boolean) => {
-        const mesh = new THREE.Mesh(geo, shell ? shellMat : mat);
-        mesh.userData = { key, shell };
-        const lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo, edge), line);
-        into.add(mesh, lines);
-        return mesh;
-      };
-      for (const s of shapes) {
-        if (s.kind === "fan") {
-          const mount = new THREE.Group();
-          mount.position.set(...s.at);
-          turn(mount, s.axis);
-          const wheel = new THREE.Group();
-          add(new THREE.CylinderGeometry(s.r * 0.22, s.r * 0.22, s.r * 0.22, 16), wheel, 30, false);
-          for (let i = 0; i < s.blades; i++) {
-            const arm = new THREE.Group();
-            arm.rotation.y = (i / s.blades) * Math.PI * 2;
-            const g = new THREE.BoxGeometry(s.r * 0.76, 0.03, s.r * 0.34);
-            g.rotateX(0.5);
-            g.translate(s.r * 0.6, 0, 0);
-            add(g, arm, 1, false);
-            wheel.add(arm);
-          }
-          mount.add(wheel);
-          group.add(mount);
-          this.spinners.push(wheel);
-          continue;
-        }
-        for (const b of build(s)) {
-          const holder = new THREE.Group();
-          holder.position.set(...b.at);
-          if (b.axis) turn(holder, b.axis);
-          add(b.geo, holder, b.edge, "shell" in s && Boolean(s.shell));
-          group.add(holder);
+    const byPiece = new Map<string, Shape[]>();
+    for (const s of d.shapes) byPiece.set(s.part, [...(byPiece.get(s.part) ?? []), s]);
+    for (const [key, shapes] of byPiece) {
+      const partKey = key.split(".")[0];
+      let part = this.parts.find((p) => p.key === partKey);
+      if (!part) {
+        part = { key: partKey, group: new THREE.Group(), pieces: [], anchor: new THREE.Vector3(), box: new THREE.Box3(), apart: new THREE.Vector3(...d.apart[partKey]), opened: 0 };
+        this.parts.push(part);
+        this.scene.add(part.group);
+      }
+      part.pieces.push(this.makePiece(key, shapes, part.group));
+    }
+    for (const p of this.parts) {
+      for (const x of p.pieces) p.box.union(x.box);
+      p.anchor.copy(p.pieces.reduce((big, x) => (volume(x.box) > volume(big.box) ? x : big)).anchor);
+      const middle = p.box.getCenter(new THREE.Vector3());
+      const size = p.box.getSize(new THREE.Vector3()).length() / 2;
+      for (const x of p.pieces) {
+        if (x.key === p.key) continue;
+        const set = d.open?.[x.key];
+        if (set) x.open.set(...set);
+        else {
+          x.box.getCenter(x.open).sub(middle).multiplyScalar(0.9);
+          // A piece in the very middle would stay hidden, so it goes up and out.
+          if (x.open.length() < size * 0.2) x.open.set(0, size * 0.75, size * 0.2);
         }
       }
-      this.scene.add(group);
-      group.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(group);
-      let anchor = box.getCenter(new THREE.Vector3());
-      let biggest = 0;
-      for (const o of group.children) {
-        const b = new THREE.Box3().setFromObject(o);
-        const size = b.getSize(new THREE.Vector3());
-        const volume = size.x * size.y * size.z;
-        // A pipe's box is mostly air, so only solids with a place of their own count.
-        if (volume > biggest * 1.001 && o.position.lengthSq() > 0) {
-          biggest = volume;
-          anchor = b.getCenter(new THREE.Vector3());
-        }
-      }
-      this.parts.push({ key, group, anchor, home: box.getCenter(new THREE.Vector3()), apart: new THREE.Vector3(...d.apart[key]), mat, shellMat, line, box, look: { color: "#4FD1BD", solid: false, alert: false, order: 0 }, dim: 0 });
     }
     this.measure();
+  }
+
+  private makePiece(key: string, shapes: Shape[], into: THREE.Group): Piece {
+    const value = (v: unknown) => ({ value: v });
+    const mat = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: fragment, uniforms: { uColor: value(new THREE.Color("#4FD1BD")), uSolid: value(0), uAlert: value(0), uDim: value(0), uFlat: value(0), uTime: value(0), uFocus: value(0), uFaint: value(1) }, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const shellMat = mat.clone();
+    const line = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.7 });
+    const group = new THREE.Group();
+    /** One mesh and one set of lines for many solids: a lift is a few dozen draw calls, not a thousand. */
+    const add = (solids: Solid[], to: THREE.Object3D, shell: boolean) => {
+      if (!solids.length) return;
+      const lines: THREE.BufferGeometry[] = [];
+      const faces = solids.map(({ geo, m, edge }) => {
+        const e = new THREE.EdgesGeometry(geo, edge);
+        if (e.attributes.position?.count) lines.push(e.applyMatrix4(m));
+        const g = (geo.index ? geo.toNonIndexed() : geo).applyMatrix4(m);
+        g.deleteAttribute("uv");
+        return g;
+      });
+      const mesh = new THREE.Mesh(mergeGeometries(faces), shell ? shellMat : mat);
+      mesh.userData = { key, shell };
+      to.add(mesh);
+      if (lines.length) to.add(new THREE.LineSegments(mergeGeometries(lines), line));
+      solids.forEach((x) => x.geo.dispose());
+      faces.forEach((x) => x.dispose());
+      lines.forEach((x) => x.dispose());
+    };
+    let biggest = -1;
+    const anchor = new THREE.Vector3();
+    const solids = { open: [] as Solid[], shell: [] as Solid[] };
+    for (const s of shapes) {
+      if (s.kind === "fan") {
+        const mount = new THREE.Group();
+        mount.position.set(...s.at);
+        turn(mount, s.axis);
+        const wheel = new THREE.Group();
+        const blades = Array.from({ length: s.blades }, (_, i): Solid => {
+          const g = new THREE.BoxGeometry(s.r * 0.76, 0.03, s.r * 0.34);
+          g.rotateX(0.5);
+          g.translate(s.r * 0.6, 0, 0);
+          return { geo: g, m: new THREE.Matrix4().makeRotationY((i / s.blades) * Math.PI * 2), edge: 1 };
+        });
+        add([{ geo: new THREE.CylinderGeometry(s.r * 0.22, s.r * 0.22, s.r * 0.22, 16), m: new THREE.Matrix4(), edge: 30 }, ...blades], wheel, false);
+        mount.add(wheel);
+        group.add(mount);
+        this.spinners.push(wheel);
+        if (biggest < 0) anchor.set(...s.at);
+        continue;
+      }
+      const made = build(s);
+      (s.shell ? solids.shell : solids.open).push(...made);
+      // The label points at the biggest solid. A pipe's box is mostly air, so it only counts when there is nothing else.
+      const box = new THREE.Box3();
+      for (const x of made) box.union(new THREE.Box3().setFromBufferAttribute(x.geo.attributes.position as THREE.BufferAttribute).applyMatrix4(x.m));
+      const v = s.kind === "pipe" ? 0 : volume(box) * (s.shell ? 0.2 : 1);
+      if (v > biggest * 1.001) {
+        biggest = v;
+        if (s.kind === "pipe") anchor.set(...s.points[Math.floor(s.points.length / 2)]);
+        else box.getCenter(anchor);
+      }
+    }
+    add(solids.open, group, false);
+    add(solids.shell, group, true);
+    group.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(group);
+    into.add(group);
+    return { key, group, anchor, box, open: new THREE.Vector3(), mat, shellMat, line, look: { color: "#4FD1BD", solid: false, alert: false, order: 0 }, dim: 0, faint: 1 };
+  }
+
+  private get pieces() {
+    return this.parts.flatMap((p) => p.pieces);
   }
 
   /** Centre and size of the drawing at the current spread, so the camera always frames all of it. */
@@ -249,23 +365,28 @@ export class PartScene {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), this.camera);
     const hits = ray.intersectObjects(this.parts.map((p) => p.group), true).filter((h) => h.object.type === "Mesh");
-    // See-through casings let a click reach what is inside them.
-    return (hits.find((h) => !h.object.userData.shell) ?? hits[0])?.object.userData.key ?? null;
+    // See-through casings let a click reach what is inside them. In an opened part its pieces come first.
+    const key = (h: (typeof hits)[number]) => h.object.userData.key as string;
+    const mine = this.opened ? hits.filter((h) => key(h).startsWith(`${this.opened!.key}.`)) : [];
+    if (mine.length) return key(mine[0]);
+    const hit = hits.find((h) => !h.object.userData.shell) ?? hits[0];
+    return hit ? key(hit).split(".")[0] : null;
   }
 
   private get camera() {
     return this.mode === "hologram" ? this.persp : this.ortho;
   }
 
+  /** Looks by part key, and by "part.component" where the component differs. */
   setLooks(looks: Record<string, Look>) {
-    for (const p of this.parts) {
-      p.look = looks[p.key] ?? p.look;
+    for (const p of this.pieces) {
+      p.look = looks[p.key] ?? looks[p.key.split(".")[0]] ?? p.look;
       this.paint(p);
     }
     this.dirty = true;
   }
 
-  private paint(p: Part) {
+  private paint(p: Piece) {
     const flat = this.mode === "blueprint";
     for (const m of [p.mat, p.shellMat]) {
       m.uniforms.uColor.value.set(p.look.color);
@@ -284,14 +405,14 @@ export class PartScene {
     this.floor.visible = mode === "hologram";
     this.orbit.enabled = mode === "hologram";
     this.pan.enabled = mode === "blueprint";
-    this.parts.forEach((p) => this.paint(p));
-    this.home(false);
+    this.pieces.forEach((p) => this.paint(p));
+    this.frameView(false);
   }
 
   setSpread(apart: boolean) {
     this.spreadTo = apart ? 1 : 0;
     if (this.calm) this.spread = this.spreadTo;
-    this.home(!this.calm);
+    this.frameView(!this.calm);
   }
 
   setTurning(on: boolean) {
@@ -309,28 +430,51 @@ export class PartScene {
       this.ortho.updateProjectionMatrix();
     } else {
       const off = this.persp.position.clone().sub(this.orbit.target);
-      off.setLength(THREE.MathUtils.clamp(off.length() / by, this.radius * 0.5, this.radius * 7));
+      off.setLength(THREE.MathUtils.clamp(off.length() / by, this.radius * 0.12, this.radius * 7));
       this.persp.position.copy(this.orbit.target).add(off);
     }
     this.dirty = true;
   }
 
-  /** Marks a part, fades the rest and, when asked, flies the camera to it. */
-  select(key: string | null, fly = false) {
+  /**
+   * Opens a part, or picks a piece of the opened part. Fades the rest and, when asked, moves the camera so the
+   * opened part fills the view. Picking a piece leaves the camera alone: it is already in view.
+   */
+  select(key: string | null, move = false) {
+    const part = this.parts.find((p) => p.key === key?.split(".")[0]) ?? null;
+    const changed = part !== this.opened;
+    this.opened = part;
     this.selected = key;
-    this.parts.forEach((p) => this.paint(p));
+    this.pieces.forEach((p) => this.paint(p));
     this.dirty = true;
-    const p = this.parts.find((x) => x.key === key);
-    if (!fly || this.mode !== "hologram") return;
-    if (!p) return this.home(!this.calm);
-    const at = p.home.clone().add(p.apart.clone().multiplyScalar(this.spreadTo));
-    const size = Math.max(p.box.getSize(new THREE.Vector3()).length() / 2, this.radius * 0.16);
+    if (move && changed) this.frameView(!this.calm);
+  }
+
+  /** The opened part with its pieces moved out, where it stands in the drawing. */
+  private openBox(p: Part) {
+    const box = new THREE.Box3();
+    for (const x of p.pieces) box.union(x.box.clone().translate(x.open));
+    return box.translate(p.apart.clone().multiplyScalar(this.spreadTo));
+  }
+
+  /** The camera on the opened part, or on the whole drawing. */
+  private frameView(animate: boolean) {
+    const p = this.opened;
+    if (!p) return this.home(animate);
+    const box = this.openBox(p);
+    if (this.mode === "blueprint") return this.flat(box);
+    const at = box.getCenter(new THREE.Vector3());
+    const size = Math.max(box.getSize(new THREE.Vector3()).length() / 2, this.radius * 0.12);
+    this.measure();
     const out = at.clone().sub(this.center).setY(0);
     // Look from outside towards the part, always a little from the front and from above.
     const dir = out.lengthSq() > 0.05 ? out.normalize() : new THREE.Vector3(0.4, 0, 1);
-    dir.z = Math.abs(dir.z) < 0.35 ? 0.6 : dir.z;
+    dir.x = THREE.MathUtils.clamp(dir.x, -0.6, 0.6);
+    dir.z = Math.max(0.75, Math.abs(dir.z));
     dir.y = 0.38;
-    this.fly(at.clone().add(dir.normalize().multiplyScalar(this.reach(size * 1.25))), at, !this.calm);
+    // Aim a little above the middle, so nothing sits under the "All parts" button.
+    at.y += size * 0.08;
+    this.fly(at.clone().add(dir.normalize().multiplyScalar(this.reach(size * 1.12))), at, animate);
   }
 
   private reach(size: number) {
@@ -341,22 +485,25 @@ export class PartScene {
   /** Whole drawing in view. */
   home(animate = !this.calm) {
     const all = this.measure();
-    if (this.mode === "blueprint") {
-      const size = all.getSize(new THREE.Vector3());
-      const [w, h] = this.side === "front" ? [size.x, size.y] : this.side === "side" ? [size.z, size.y] : [size.x, size.z];
-      const aspect = this.host.clientWidth / Math.max(1, this.host.clientHeight);
-      const half = Math.max(h / 2 / 0.78, w / 2 / aspect / (this.host.clientWidth < 640 ? 0.8 : 0.5));
-      Object.assign(this.ortho, { left: -half * aspect, right: half * aspect, top: half, bottom: -half, zoom: 1 });
-      const dir = { front: new THREE.Vector3(0, 0, 1), side: new THREE.Vector3(1, 0, 0), top: new THREE.Vector3(0, 1, 0.0001) }[this.side];
-      this.ortho.position.copy(this.center).add(dir.multiplyScalar(30));
-      this.pan.target.copy(this.center);
-      this.ortho.updateProjectionMatrix();
-      this.pan.update();
-      this.dirty = true;
-      return;
-    }
+    if (this.mode === "blueprint") return this.flat(all);
     const dir = new THREE.Vector3(0.62, 0.42, 1).normalize();
     this.fly(this.center.clone().add(dir.multiplyScalar(this.reach(this.radius * 0.96))), this.center.clone(), animate);
+  }
+
+  /** Fits a box in the flat view. */
+  private flat(all: THREE.Box3) {
+    const middle = all.getCenter(new THREE.Vector3());
+    const size = all.getSize(new THREE.Vector3());
+    const [w, h] = this.side === "front" ? [size.x, size.y] : this.side === "side" ? [size.z, size.y] : [size.x, size.z];
+    const aspect = this.host.clientWidth / Math.max(1, this.host.clientHeight);
+    const half = Math.max(h / 2 / 0.78, w / 2 / aspect / (this.host.clientWidth < 640 ? 0.8 : 0.5));
+    Object.assign(this.ortho, { left: -half * aspect, right: half * aspect, top: half, bottom: -half, zoom: 1 });
+    const dir = { front: new THREE.Vector3(0, 0, 1), side: new THREE.Vector3(1, 0, 0), top: new THREE.Vector3(0, 1, 0.0001) }[this.side];
+    this.ortho.position.copy(middle).add(dir.multiplyScalar(30));
+    this.pan.target.copy(middle);
+    this.ortho.updateProjectionMatrix();
+    this.pan.update();
+    this.dirty = true;
   }
 
   private fly(to: THREE.Vector3, target: THREE.Vector3, animate: boolean) {
@@ -377,7 +524,7 @@ export class PartScene {
     this.renderer.setSize(w, h, false);
     this.persp.aspect = w / h;
     this.persp.updateProjectionMatrix();
-    if (this.selected == null || this.mode === "blueprint") this.home(false);
+    this.frameView(false);
     this.dirty = true;
     if (!this.running) this.draw(0);
   }
@@ -405,15 +552,27 @@ export class PartScene {
     if (Math.abs(this.spread - this.spreadTo) > 0.001) this.spread += (this.spreadTo - this.spread) * Math.min(1, dt * 4);
     else this.spread = this.spreadTo;
     if (!this.calm && this.mode === "hologram") for (const s of this.spinners) s.rotation.y += dt * 1.6;
+    const ease = (now: number, to: number, speed: number) => (this.calm || Math.abs(to - now) < 0.002 ? to : now + (to - now) * Math.min(1, dt * speed));
+    const flat = this.mode === "blueprint";
     for (const p of this.parts) {
+      const open = p === this.opened;
+      p.opened = ease(p.opened, open ? 1 : 0, 4.5);
       p.group.position.copy(p.apart).multiplyScalar(this.spread);
-      const dim = this.selected && this.selected !== p.key ? 1 : 0;
-      p.dim = this.calm ? dim : p.dim + (dim - p.dim) * Math.min(1, dt * 7);
-      for (const m of [p.mat, p.shellMat]) {
-        m.uniforms.uTime.value = this.time;
-        m.uniforms.uDim.value = p.dim;
+      for (const x of p.pieces) {
+        x.group.position.copy(x.open).multiplyScalar(p.opened);
+        const inside = x.key !== p.key;
+        // Another part: nearly gone. Another piece of the same part: still readable.
+        x.dim = ease(x.dim, this.opened && !open ? 1 : open && inside && this.selected !== p.key && this.selected !== x.key ? 0.5 : 0, 7);
+        // The body steps back once its pieces are out.
+        x.faint = ease(x.faint, open && !inside && p.pieces.length > 1 ? 0.3 : 1, 6);
+        for (const m of [x.mat, x.shellMat]) {
+          m.uniforms.uTime.value = this.time;
+          m.uniforms.uDim.value = x.dim;
+        }
+        x.mat.uniforms.uFaint.value = x.faint;
+        x.shellMat.uniforms.uFaint.value = 0.3 * x.faint;
+        x.line.opacity = (flat ? 0.85 : 0.55) * x.faint * (1 - x.dim * (flat ? 0.78 : 0.9));
       }
-      p.line.opacity = (this.mode === "blueprint" ? 0.85 : 0.6) * (1 - p.dim * (this.mode === "blueprint" ? 0.55 : 0.78));
     }
     if (this.flight) {
       const f = this.flight;
@@ -432,8 +591,10 @@ export class PartScene {
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
     this.onFrame(
-      this.parts.map((p) => {
-        const v = p.anchor.clone().add(p.group.position).project(cam);
+      (this.opened && this.opened.pieces.some((x) => x.key !== this.opened!.key) ? this.opened.pieces.filter((x) => x.key !== this.opened!.key) : this.parts).map((p) => {
+        const v = p.anchor.clone().add(p.group.position);
+        if ("open" in p) v.add(this.opened!.group.position);
+        v.project(cam);
         return { key: p.key, x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h };
       }),
     );

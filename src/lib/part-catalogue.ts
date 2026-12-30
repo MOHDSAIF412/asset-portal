@@ -5,6 +5,8 @@
  * Every life figure names its source. "estimate" is a trade rule of thumb with no published table
  * behind it, and the screen says so. CIBSE Guide M is not used: it is a paid document.
  */
+import { COMPONENTS, type ComponentDef } from "./part-components";
+
 export const LIFE_SOURCES = {
   ashrae: { label: "ASHRAE median service life", url: "https://www.shipleyenergy.com/wp-content/uploads/2025/09/ASHRAE_Chart_HVAC_Life_Expectancy.pdf" },
   building: { label: "Nominal life expectancy for building components (facility condition schedule)", url: "https://www.menlofire.gov/media/PDF/fca/Appendices/Appendix%204%20-%20Nominal%20Life%20Expectancy.pdf" },
@@ -16,6 +18,9 @@ export const LIFE_SOURCES = {
   fia: { label: "Fire Industry Association", url: "https://www.fia.uk.com/news/blogs/are-your-fire-alarms-still-protecting-you-understanding-when-replacement-is-necessary.html" },
   lift: { label: "Lift contractors quoted in The Cooperator", url: "https://nj.cooperatornews.com/article/a-look-at-elevator-maintenance" },
   emsd: { label: "EMSD Hong Kong, traction lift guideline", url: "https://www.emsd.gov.hk/filemanager/en/content_2566/Guideline_Risk_Assessment_Traction_Lifts.pdf" },
+  carrier: { label: "Carrier 19XRV chiller manual, scheduled maintenance", url: "https://www.manualslib.com/manual/833917/Carrier-19xrv.html?page=79" },
+  achr: { label: "ACHR News on relief valves, five-year cycle", url: "https://www.achrnews.com/articles/94640-safety-relief-valve-replacement-maintenance-and-installation" },
+  cat: { label: "Caterpillar 3500B generator set, standby maintenance intervals", url: "https://mdstad.com/sites/default/files/2020-07/Exhibit%20III%20-%20Maintenance%20Intervals%20Manual.pdf" },
   register: { label: "This asset's design life in the register", url: null },
   estimate: { label: "Trade estimate, not from a published table", url: null },
 } as const;
@@ -38,11 +43,14 @@ export type PartDef = {
   risk: string;
   /** Words that point to this part in a work order's "parts replaced" text. */
   words: string;
+  /** What the part is made of. Empty for a part that is checked and changed as one piece. */
+  components: ComponentDef[];
 };
+export type { ComponentDef };
 export type ModelDef = { key: string; name: string; parts: PartDef[] };
 
 type Opt = Pick<PartDef, "interval" | "followsAsset" | "routine">;
-const p = (key: string, name: string, years: number, source: LifeSource, does: string, look: string, risk: string, words: string, opt: Opt = {}): PartDef => ({ key, name, years, source, does, look, risk, words, ...opt });
+const p = (key: string, name: string, years: number, source: LifeSource, does: string, look: string, risk: string, words: string, opt: Opt = {}): Omit<PartDef, "components"> => ({ key, name, years, source, does, look, risk, words, ...opt });
 const frame = (name: string, years: number, does = "Holds everything together and keeps weather and dust out.") =>
   p("frame", name, years, "register", does, "Corrosion, loose fixings, damaged panels or door seals.", "Rust spreads to the parts it protects, and the unit stops being worth repairing.", "casing|frame|panel|enclosure|cabinet", { followsAsset: true });
 const controls = (name = "Controls") => p("controls", name, 15, "ashrae", "Starts, stops and protects the equipment.", "False alarms, sensors out of range, obsolete boards with no spares.", "The unit trips or runs without protection.", "control|controller|thermostat|sensor|pcb|board");
@@ -62,7 +70,7 @@ const chillerEnd = [
   controls("Controller and sensors"),
 ];
 
-export const PART_MODELS: ModelDef[] = [
+const MODELS: { key: string; name: string; parts: Omit<PartDef, "components">[] }[] = [
   {
     key: "chiller",
     name: "Air-cooled chiller",
@@ -160,7 +168,7 @@ export const PART_MODELS: ModelDef[] = [
       p("alternator", "Alternator", 20, "building", "Makes the electricity.", "Low insulation resistance, hot bearings, unstable voltage.", "The engine runs but gives no usable power.", "alternator|avr|stator|rotor"),
       p("battery", "Starting batteries", 4, "genset", "Crank the engine.", "Corroded terminals, slow cranking, low voltage under load.", "The set does not start. This is a common cause of generator failure.", "batter"),
       p("radiator", "Radiator and fan", 15, "estimate", "Cools the engine.", "Blocked fins, coolant stains, fan belt wear.", "The engine overheats and shuts down on load.", "radiator|cooling fan"),
-      p("hoses", "Coolant hoses and belts", 5, "estimate", "Carry coolant and drive the fan.", "Cracks, soft spots, bulges, glazing.", "Coolant is lost and the engine shuts down.", "hose|belt"),
+      p("hoses", "Coolant hoses and belts", 3, "cat", "Carry coolant and drive the fan.", "Cracks, soft spots, bulges, glazing.", "Coolant is lost and the engine shuts down.", "hose|belt"),
       p("fuel", "Fuel tank and filters", 20, "estimate", "Store and clean the diesel.", "Water in the fuel, sludge, damp joints.", "Blocked filters stop the engine under load.", "fuel|diesel tank"),
       p("exhaust", "Exhaust and silencer", 15, "estimate", "Takes hot gas outside.", "Rust holes, soot at the joints, missing lagging.", "Fumes and heat in the plant room.", "exhaust|silencer|muffler"),
       controls("Control panel"),
@@ -250,6 +258,7 @@ export const PART_MODELS: ModelDef[] = [
       p("machine", "Traction machine", 20, "building", "Raises and lowers the car.", "Noise, oil leaks, worn sheave grooves.", "The lift is out of service for weeks.", "machine|sheave|gearbox|traction motor"),
       p("brake", "Machine brake", 10, "emsd", "Holds the car at the floor.", "Worn lining, slow release, brake coil over ten years old.", "The car can move when it should not. Take the lift out of service.", "brake"),
       p("ropes", "Suspension ropes", 12, "lift", "Carry the car and the counterweight.", "Broken wires, rust, diameter under 90% of new.", "Not safe to run. The lift must be stopped.", "rope"),
+      p("safety", "Safety gear and governor", 20, "estimate", "Stops the car if it goes too fast.", "Broken seal, rust, overdue drop or overspeed test.", "Nothing catches the car. Take the lift out of service.", "governor|safety gear"),
       p("controller", "Controller and drive", 20, "building", "Decides where the car goes and how fast.", "Random stops, poor levelling, no spares.", "Breakdowns with people inside.", "controller|drive|inverter|vfd"),
       p("doors", "Door operator and gear", 20, "building", "Opens and closes the doors.", "Doors re-opening, slow, scraping.", "Most trapped-passenger calls start here.", "door"),
       p("car", "Car interior", 10, "building", "Carries passengers.", "Scratches, dead buttons, worn floor.", "Looks neglected. Dead buttons strand people.", "car interior|cabin|button|cop"),
@@ -283,6 +292,7 @@ export const PART_MODELS: ModelDef[] = [
     ],
   },
 ];
+export const PART_MODELS: ModelDef[] = MODELS.map((m) => ({ ...m, parts: m.parts.map((x) => ({ ...x, components: COMPONENTS[m.key]?.[x.key] ?? [] })) }));
 
 /**
  * Which model an asset gets, tried in order against one text at a time. Order matters: "fan coil"

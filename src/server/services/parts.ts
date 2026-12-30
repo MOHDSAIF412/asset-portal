@@ -7,16 +7,28 @@ import { audit } from "@/server/audit";
 import { conflict, invalid, notFound } from "@/server/errors";
 import { zodFieldErrors } from "@/server/validation/asset";
 import { ageStart, formatDate, todayIso } from "@/lib/dates";
-import { assessParts, matchModel, PART_STATE, partsMentioned, type ModelDef, type PartRecord, type PartResult } from "@/lib/parts";
+import { assessParts, componentKey, fullName, matchModel, PART_STATE, partsMentioned, type ModelDef, type PartRecord, type PartResult } from "@/lib/parts";
 import { keys } from "@/lib/domain";
 import { getAssetRow, recordEvent } from "./assets";
 import { loadEngineSettings } from "./lifecycle";
+import { sparesForAsset, type Spare } from "./stock";
 import { stockUsedOn } from "./stock-usage";
 
 type AssetRow = typeof assets.$inferSelect;
 export type PartHistory = PartRecord & { voidedAt: string | null; voidReason: string | null };
 export type PartJob = { id: string; number: string; title: string; on: string };
-export type PartView = PartResult & { history: PartHistory[]; jobs: PartJob[] };
+/** `spares` is null for someone who may not see stock, so the screen can tell that from "none listed". */
+export type PartView = Omit<PartResult, "components"> & { history: PartHistory[]; jobs: PartJob[]; spares: Spare[] | null; components: PartView[] };
+
+/** The name and settings behind a part key, for a whole part ("starter") or a component ("starter.contactors"). */
+function findPart(model: ModelDef | null, key: string) {
+  for (const p of model?.parts ?? []) {
+    if (p.key === key) return { name: p.name, interval: p.interval };
+    const c = p.components.find((x) => componentKey(p.key, x.key) === key);
+    if (c) return { name: fullName(p.name, c.name), interval: false };
+  }
+  return null;
+}
 
 /** The drawing for an asset, from its type and subcategory first, then its name, then its category. */
 async function modelFor(db: DbOrTx, a: AssetRow): Promise<ModelDef | null> {
@@ -81,19 +93,25 @@ export async function assetParts(db: DbOrTx, actor: Actor, assetId: string): Pro
     staleCheckDays: settings.thresholds.staleConditionDays,
     records: history.filter((h) => !h.voidedAt),
   });
+  const named = jobs.map((j) => ({ ...j, keys: partsMentioned(model, j.text) }));
+  const spares = can(actor, "stock:view") ? (await sparesForAsset(db, actor, a)).map((s) => ({ ...s, keys: partsMentioned(model, s.name) })) : null;
+  const view = (p: PartResult): PartView => {
+    const mine = history.filter((h) => h.partKey === p.key).reverse();
+    return {
+      ...p,
+      components: p.components.map(view),
+      history: mine,
+      // Only jobs that are news: finished after the part's known fitting date and not already entered.
+      jobs: named
+        .filter((j) => j.on && (!p.fittedOn || j.on > p.fittedOn) && j.keys.includes(p.key) && !mine.some((h) => !h.voidedAt && h.reference === j.number))
+        .map(({ id, number, title, on }) => ({ id, number, title, on: on! })),
+      // A whole part also lists the spares for what is inside it.
+      spares: spares && spares.filter((s) => s.keys.some((k) => k === p.key || k.startsWith(`${p.key}.`))).map(({ keys: _keys, ...s }) => s),
+    };
+  };
   return {
     model: { key: model.key, name: model.name },
-    parts: parts.map((p) => {
-      const mine = history.filter((h) => h.partKey === p.key).reverse();
-      return {
-        ...p,
-        history: mine,
-        // Only jobs that are news: finished after the part's known fitting date and not already entered.
-        jobs: jobs
-          .filter((j) => j.on && (!p.fittedOn || j.on > p.fittedOn) && partsMentioned(model, j.text).includes(p.key) && !mine.some((h) => !h.voidedAt && h.reference === j.number))
-          .map(({ id, number, title, on }) => ({ id, number, title, on: on! })),
-      };
-    }),
+    parts: parts.map(view),
   };
 }
 
@@ -123,7 +141,7 @@ export async function addPartRecord(db: DbOrTx, actor: Actor, assetId: string, i
   if (d.doneOn > todayIso()) throw invalid("The date can't be in the future", { doneOn: ["Can't be in the future"] });
   const start = ageStart(a)?.date;
   if (start && d.doneOn < start) throw invalid("The date is before the asset went into service", { doneOn: [`On or after ${formatDate(start)}`] });
-  const def = (await modelFor(db, a))?.parts.find((x) => x.key === d.partKey);
+  const def = findPart(await modelFor(db, a), d.partKey);
   if (!def) throw invalid("This asset has no such part", { partKey: ["Choose a part from the list"] });
   const [row] = await db.insert(partRecords).values({ assetId: a.id, ...d, recordedBy: actor.userId }).returning();
   const what = d.kind === "replacement" ? (def.interval ? "tested or renewed" : "replaced") : `checked: ${PART_STATE[d.state!].toLowerCase()}`;
@@ -133,7 +151,7 @@ export async function addPartRecord(db: DbOrTx, actor: Actor, assetId: string, i
     eventDate: d.doneOn,
     description: `${def.name} ${what}${d.notes ? `. ${d.notes}` : ""}`,
     relatedReference: d.reference,
-    details: { partRecordId: row.id, part: def.key, state: d.state },
+    details: { partRecordId: row.id, part: d.partKey, state: d.state },
   });
   await audit(db, actor, { action: "part.create", entityType: "asset", entityId: a.id, summary: `${a.assetCode}: ${def.name} ${what}`, meta: { partRecordId: row.id }, ip });
   return row;
@@ -148,7 +166,7 @@ export async function voidPartRecord(db: DbOrTx, actor: Actor, id: string, reaso
   if (!row) throw notFound("Record not found, or already voided");
   const a = await getAssetRow(db, actor, row.assetId);
   await db.update(partRecords).set({ voidedAt: new Date(), voidedBy: actor.userId, voidReason: r.data }).where(eq(partRecords.id, id));
-  await recordEvent(db, actor, { assetId: a.id, eventType: "note", description: `Part record of ${formatDate(row.doneOn)} (${row.partKey.replace(/_/g, " ")}) voided: ${r.data}`, details: { partRecordId: id } });
+  await recordEvent(db, actor, { assetId: a.id, eventType: "note", description: `Part record of ${formatDate(row.doneOn)} (${findPart(await modelFor(db, a), row.partKey)?.name ?? row.partKey}) voided: ${r.data}`, details: { partRecordId: id } });
   await audit(db, actor, { action: "part.void", entityType: "asset", entityId: a.id, summary: `Voided a part record on ${a.assetCode}: ${r.data}`, ip });
   return row;
 }

@@ -5,19 +5,20 @@ import { ArrowLeft, Maximize2, Minus, Pause, Play, Plus, RotateCcw, SkipForward,
 import { addPartRecordAction, voidPartRecordAction } from "@/app/actions/lifecycle";
 import { formatDate } from "@/lib/dates";
 import { DRAWINGS } from "@/lib/part-shapes";
-import { LIFE_SOURCES, NEEDS_ACTION, PART_STATE, partsSummary, statusLabel, worstFirst, yearsText } from "@/lib/parts";
+import { quantity } from "@/lib/domain";
+import { fullName, headline, insideText, LIFE_SOURCES, needsAction, PART_STATE, partsSummary, statusLabel, worstFirst, yearsText } from "@/lib/parts";
 import type { PartView } from "@/server/services/parts";
 import { DialogForm } from "../dialog-form";
 import { ConfirmAction, TextInput } from "../forms";
-import { Badge, Field, cx, inputClass } from "../ui";
+import { Badge, Field, LinkButton, cx, inputClass } from "../ui";
 import { lookOf, PART_COLOR, PART_TONE, swatch, swatchOf } from "./part-look";
 import type { Anchor, PartScene, Side, ViewMode } from "./scene";
 
 const STEP_MS = 7000;
-type Props = { asset: { id: string; code: string; name: string }; model: { key: string; name: string }; parts: PartView[]; today: string; canRecord: boolean; canVoid: boolean };
+type Props = { asset: { id: string; code: string; name: string }; model: { key: string; name: string }; parts: PartView[]; today: string; canRecord: boolean; canVoid: boolean; canRaise: boolean };
 
 /** An asset's parts in 3D, with what is past its standard life, worn or not usable, and why. */
-export function PartsViewer({ asset, model, parts, today, canRecord, canVoid }: Props) {
+export function PartsViewer({ asset, model, parts, today, canRecord, canVoid, canRaise }: Props) {
   const card = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -31,10 +32,13 @@ export function PartsViewer({ asset, model, parts, today, canRecord, canVoid }: 
   const [selected, setSelected] = useState<string | null>(null);
   const [tour, setTour] = useState<{ step: number; playing: boolean } | null>(null);
 
-  const number = useMemo(() => new Map(parts.map((p, i) => [p.key, i + 1])), [parts]);
+  const number = useMemo(() => new Map(parts.flatMap((p, i) => [[p.key, `${i + 1}`], ...p.components.map((c, k) => [c.key, `${i + 1}.${k + 1}`])] as [string, string][])), [parts]);
   const ordered = useMemo(() => worstFirst(parts), [parts]);
-  const stops = useMemo(() => (ordered.some((p) => NEEDS_ACTION.has(p.status)) ? ordered.filter((p) => NEEDS_ACTION.has(p.status)) : ordered), [ordered]);
-  const current = parts.find((p) => p.key === selected) ?? null;
+  const stops = useMemo(() => (ordered.some(needsAction) ? ordered.filter(needsAction) : ordered), [ordered]);
+  /** The part that is open, and what is picked: that part or one of its components. */
+  const open = parts.find((p) => p.key === selected?.split(".")[0]) ?? null;
+  const current = open && (open.components.find((c) => c.key === selected) ?? open);
+  const labelled = open?.components.length ? open.components : parts;
 
   /* Labels are placed by hand on every frame, so React does not re-render while the drawing turns. */
   const place = useMemo(() => labelPlacer(labels, lines, host), []);
@@ -80,7 +84,7 @@ export function PartsViewer({ asset, model, parts, today, canRecord, canVoid }: 
   }, [model.key, place]);
 
   useEffect(() => {
-    if (ready === "yes") scene.current?.setLooks(Object.fromEntries(parts.map((p) => [p.key, lookOf(p)])));
+    if (ready === "yes") scene.current?.setLooks(Object.fromEntries(parts.flatMap((p) => [p, ...p.components]).map((p) => [p.key, lookOf(p)])));
   }, [parts, ready]);
 
   const show = (m: ViewMode, s: Side = side) => {
@@ -92,15 +96,16 @@ export function PartsViewer({ asset, model, parts, today, canRecord, canVoid }: 
   const spread = (on: boolean) => {
     setApart(on);
     scene.current?.setSpread(on);
-    if (selected) scene.current?.select(selected, true);
   };
 
   const goTo = useCallback(
     (step: number, playing = true) => {
       setTour({ step, playing });
-      setSelected(stops[step].key);
+      // Goes straight to the component when that is what someone found to be bad.
+      const { key } = headline(stops[step]);
+      setSelected(key);
       scene.current?.setTurning(false);
-      scene.current?.select(stops[step].key, true);
+      scene.current?.select(key, true);
     },
     [stops],
   );
@@ -133,6 +138,8 @@ export function PartsViewer({ asset, model, parts, today, canRecord, canVoid }: 
     scene.current?.setTurning(true);
   };
 
+  const faded = (key: string) => Boolean(current && current !== open && selected !== key) || Boolean(open && !open.components.length && open.key !== key);
+
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_23rem]">
       <section ref={card} className="min-w-0 scroll-mt-20 overflow-hidden rounded-lg bg-brand-950 text-white shadow-card" aria-label={`3D drawing of ${asset.name}`}>
@@ -158,29 +165,35 @@ export function PartsViewer({ asset, model, parts, today, canRecord, canVoid }: 
             )}
             <div className={cx("absolute inset-0 pointer-events-none", ready !== "yes" && "hidden")}>
               <svg className="absolute inset-0 h-full w-full" aria-hidden>
-                {parts.map((p) => (
-                  <polyline key={p.key} ref={(e) => void (e ? lines.current.set(p.key, e) : lines.current.delete(p.key))} fill="none" stroke={PART_COLOR[p.status]} strokeWidth={selected === p.key ? 1.75 : 1} opacity={selected && selected !== p.key ? 0.15 : 0.6} />
+                {labelled.map((p) => (
+                  <polyline key={p.key} ref={(e) => void (e ? lines.current.set(p.key, e) : lines.current.delete(p.key))} fill="none" stroke={PART_COLOR[headline(p).status]} strokeWidth={selected === p.key ? 1.75 : 1} opacity={faded(p.key) ? 0.15 : 0.6} />
                 ))}
               </svg>
-              {parts.map((p) => (
+              {labelled.map((p) => (
                 <button
                   key={p.key}
                   type="button"
                   ref={(e) => void (e ? labels.current.set(p.key, e) : labels.current.delete(p.key))}
-                  onClick={() => pick(selected === p.key && !tour ? null : p.key)}
+                  onClick={() => pick(selected === p.key && !tour ? p.parent : p.key)}
                   aria-pressed={selected === p.key}
-                  title={`${p.name}: ${statusLabel(p)}`}
-                  className={cx("pointer-events-auto absolute left-0 top-0 flex min-h-7 items-center gap-1.5 rounded-md border px-2 py-0.5 text-left text-[13px] leading-tight transition-opacity", selected === p.key ? "border-white bg-white font-semibold text-ink" : "border-white/20 bg-brand-950/85 text-white hover:border-white/60", selected && selected !== p.key && "opacity-55")}
+                  title={`${p.name}: ${statusLabel(headline(p))}`}
+                  className={cx("pointer-events-auto absolute left-0 top-0 flex min-h-7 items-center gap-1.5 rounded-md border px-2 py-0.5 text-left text-[13px] leading-tight transition-opacity", selected === p.key ? "border-white bg-white font-semibold text-ink" : "border-white/20 bg-brand-950/85 text-white hover:border-white/60", faded(p.key) && "opacity-55")}
                 >
-                  <span className="h-2.5 w-2.5 shrink-0 rounded-[3px] border" style={swatchOf(p)} aria-hidden />
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-[3px] border" style={swatchOf(headline(p))} aria-hidden />
                   <span className="tabular-nums">{number.get(p.key)}</span>
                   <span className="max-w-40 truncate max-sm:sr-only">{p.name}</span>
                 </button>
               ))}
             </div>
+            {open && !tour && (
+              <button type="button" onClick={() => pick(null)} className="absolute left-1/2 top-2.5 inline-flex min-h-9 max-w-[70%] -translate-x-1/2 items-center gap-1.5 rounded-md bg-white/10 px-3 text-[13px] font-medium backdrop-blur-sm hover:bg-white/20 focus-visible:outline-white">
+                <ArrowLeft size={15} className="shrink-0" aria-hidden /><span className="truncate">All parts</span>
+              </button>
+            )}
             {mode === "blueprint" && (
               <dl className="pointer-events-none absolute bottom-3 right-3 grid grid-cols-[auto_auto] border border-white/50 bg-[#0C3A4F] text-xs max-sm:hidden [&>*]:border-white/25 [&>*]:px-2 [&>*]:py-1 [&>dt]:text-white/70">
                 <dt>Asset</dt><dd className="max-w-52 truncate">{asset.code} {asset.name}</dd>
+                {open && <><dt className="border-t">Part</dt><dd className="max-w-52 truncate border-t">{open.name}</dd></>}
                 <dt className="border-t">View</dt><dd className="border-t">{{ front: "Front", side: "Side", top: "Top" }[side]}, not to scale</dd>
                 <dt className="border-t">Status on</dt><dd className="border-t">{formatDate(today)}</dd>
               </dl>
@@ -190,13 +203,14 @@ export function PartsViewer({ asset, model, parts, today, canRecord, canVoid }: 
             <div className="p-3.5 sm:absolute sm:bottom-3 sm:left-1/2 sm:w-[34rem] sm:max-w-[calc(100%-1.5rem)] sm:-translate-x-1/2 sm:rounded-lg sm:bg-brand-950/90" aria-live="polite">
               <div className="mb-2.5 flex gap-1" aria-hidden>
                 {stops.map((s, i) => (
-                  <span key={s.key} className={cx("h-1 flex-1 rounded-full", i > tour.step && "bg-white/20")} style={i <= tour.step ? { background: PART_COLOR[s.status] } : undefined} />
+                  <span key={s.key} className={cx("h-1 flex-1 rounded-full", i > tour.step && "bg-white/20")} style={i <= tour.step ? { background: PART_COLOR[headline(s).status] } : undefined} />
                 ))}
               </div>
               <p className="font-semibold">
-                {current.name}: <span style={{ color: PART_COLOR[current.status] }}>{statusLabel(current).toLowerCase()}</span>
+                {current === open ? current.name : fullName(open!.name, current.name)}: <span style={{ color: PART_COLOR[current.status] }}>{statusLabel(current).toLowerCase()}</span>
               </p>
               <p className="mt-1 text-[13px] leading-snug text-white/85">{current.why}</p>
+              {current === open && insideText(open) && <p className="mt-1 text-[13px] leading-snug text-white/85">{insideText(open)}.</p>}
             </div>
           )}
           </div>
@@ -227,7 +241,7 @@ export function PartsViewer({ asset, model, parts, today, canRecord, canVoid }: 
 
       <aside className="min-w-0 rounded-lg border border-line bg-white shadow-card" aria-label="Parts">
         {current ? (
-          <Detail part={current} n={number.get(current.key)!} asset={asset} today={today} canRecord={canRecord} canVoid={canVoid} onBack={() => pick(null)} />
+          <Detail key={current.key} part={current} owner={current === open ? null : open} number={number} asset={asset} today={today} canRecord={canRecord} canVoid={canVoid} canRaise={canRaise} onPick={(k) => (k ? pickFromList(k) : pick(null))} />
         ) : (
           <>
             <div className="px-5 pt-4">
@@ -240,12 +254,13 @@ export function PartsViewer({ asset, model, parts, today, canRecord, canVoid }: 
                   <button type="button" onClick={() => pickFromList(p.key)} className="block w-full px-5 py-3 text-left transition-colors hover:bg-brand-50/60">
                     <span className="flex items-center justify-between gap-3">
                       <span className="min-w-0 text-sm font-medium"><span className="mr-1.5 text-muted">{number.get(p.key)}</span>{p.name}</span>
-                      <Badge tone={PART_TONE[p.status]}>{statusLabel(p)}</Badge>
+                      <Badge tone={PART_TONE[headline(p).status]}>{statusLabel(headline(p))}</Badge>
                     </span>
                     <span className="mt-1 block text-[13px] text-muted">
                       {p.ageYears == null ? `Standard life ${yearsText(p.lifeYears)}` : `${p.ageYears} of ${yearsText(p.lifeYears)}`}
                       {p.evidence === "checked" ? `, checked ${formatDate(p.check!.doneOn)}` : ""}
                     </span>
+                    {insideText(p) && <span className="mt-0.5 block text-[13px]">{insideText(p)}</span>}
                   </button>
                 </li>
               ))}
@@ -257,21 +272,22 @@ export function PartsViewer({ asset, model, parts, today, canRecord, canVoid }: 
   );
 }
 
-function Detail({ part: p, n, asset, today, canRecord, canVoid, onBack }: { part: PartView; n: number; asset: Props["asset"]; today: string; canRecord: boolean; canVoid: boolean; onBack: () => void }) {
+type DetailProps = Pick<Props, "asset" | "today" | "canRecord" | "canVoid" | "canRaise"> & { part: PartView; /** The part a component sits in. */ owner: PartView | null; number: Map<string, string>; onPick: (key: string | null) => void };
+function Detail({ part: p, owner, number, asset, today, canRecord, canVoid, canRaise, onPick }: DetailProps) {
   const src = LIFE_SOURCES[p.source];
   const span = Math.max(1.15, p.lifeUsed ?? 0);
   return (
     <div className="p-5">
-      <button type="button" onClick={onBack} className="-ml-1 inline-flex min-h-8 items-center gap-1 rounded px-1 text-[13px] text-muted hover:text-ink"><ArrowLeft size={14} aria-hidden />All parts</button>
-      <h2 className="mt-1 text-lg font-semibold leading-tight"><span className="mr-1.5 font-normal text-muted">{n}</span>{p.name}</h2>
-      <p className="mt-1 text-sm text-muted">{p.does}</p>
+      <button type="button" onClick={() => onPick(owner?.key ?? null)} className="-ml-1 inline-flex min-h-8 items-center gap-1 rounded px-1 text-[13px] text-muted hover:text-ink"><ArrowLeft size={14} aria-hidden />{owner?.name ?? "All parts"}</button>
+      <h2 className="mt-1 text-lg font-semibold leading-tight"><span className="mr-1.5 font-normal text-muted">{number.get(p.key)}</span>{p.name}</h2>
+      {p.does && <p className="mt-1 text-sm text-muted">{p.does}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Badge tone={PART_TONE[p.status]}>{statusLabel(p)}</Badge>
         <span className="text-[13px] text-muted">{p.evidence === "checked" ? "Checked by a person" : p.evidence === "age" ? "Estimated from age" : "Not known"}</span>
       </div>
       <p className="mt-3 text-sm">{p.why}</p>
 
-      {p.lifeUsed != null && (
+      {p.lifeUsed != null && !p.follows && (
         <div className="mt-4" role="img" aria-label={`${Math.round(p.lifeUsed * 100)}% of its ${p.interval ? "interval" : "standard life"} used`}>
           <div className="relative h-2.5 overflow-hidden rounded-full bg-slate-100">
             <span className={cx("absolute inset-y-0 left-0", p.overYears != null ? "bg-orange-500" : "bg-brand-500")} style={{ width: `${(p.lifeUsed / span) * 100}%` }} />
@@ -281,19 +297,56 @@ function Detail({ part: p, n, asset, today, canRecord, canVoid, onBack }: { part
         </div>
       )}
 
+      {p.components.length > 0 && (
+        <div className="mt-4 border-t border-line pt-4">
+          <h3 className="text-[13px] text-muted">Inside this part</h3>
+          <ul className="-mx-2 mt-1.5">
+            {p.components.map((c) => (
+              <li key={c.key}>
+                <button type="button" onClick={() => onPick(c.key)} className="flex min-h-9 w-full items-center gap-2 rounded px-2 text-left text-sm hover:bg-brand-50/60">
+                  <span className="w-7 shrink-0 text-[13px] tabular-nums text-muted">{number.get(c.key)}</span>
+                  <span className="min-w-0 flex-1">{c.name}{c.jobs.length > 0 && <span className="block text-[13px] text-muted">Named in {c.jobs.at(-1)!.number}. Was it replaced?</span>}</span>
+                  {/* Most pieces have nothing of their own to say. Leaving them blank keeps the few that do in sight. */}
+                  {!c.follows && <Badge tone={PART_TONE[c.status]}>{statusLabel(c)}</Badge>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <dl className="mt-4 space-y-3 border-t border-line pt-4 text-sm">
         <div><dt className="text-[13px] text-muted">What to look for</dt><dd>{p.look}</dd></div>
         <div><dt className="text-[13px] text-muted">If it fails</dt><dd>{p.risk}</dd></div>
-        <div>
+        {!p.follows && <div>
           <dt className="text-[13px] text-muted">Where the {yearsText(p.standardYears)} comes from</dt>
           <dd>{src.url ? <a href={src.url} target="_blank" rel="noreferrer" className="text-brand-600 hover:underline">{src.label}</a> : src.label}</dd>
-        </div>
+        </div>}
       </dl>
 
-      {canRecord && (
+      {(canRecord || canRaise) && (
         <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
-          <RecordDialog kind="check" part={p} assetId={asset.id} today={today} />
-          <RecordDialog kind="replacement" part={p} assetId={asset.id} today={today} />
+          {canRecord && <RecordDialog kind="check" part={p} assetId={asset.id} today={today} />}
+          {canRecord && <RecordDialog kind="replacement" part={p} assetId={asset.id} today={today} />}
+          {canRaise && <LinkButton href={`/work-orders/new?asset=${asset.id}&part=${p.key}`}>Raise a job</LinkButton>}
+        </div>
+      )}
+
+      {p.spares && (p.spares.length > 0 || needsAction(p)) && (
+        <div className="mt-4 border-t border-line pt-4 text-sm">
+          <h3 className="text-[13px] text-muted">Spares in stock</h3>
+          {p.spares.length ? (
+            <ul className="mt-1.5 space-y-2">
+              {p.spares.map((s) => (
+                <li key={s.id} className="flex items-start justify-between gap-3">
+                  <span className="min-w-0"><Link href={`/spare-parts/${s.id}`} className="text-brand-600 hover:underline">{s.name}</Link><span className="block text-[13px] text-muted">{s.store}</span></span>
+                  {s.onHand > 0 ? <span className="shrink-0 text-right tabular-nums">{quantity(s.onHand, s.unit)}{s.short && <span className="block text-[13px] text-orange-700">Below minimum</span>}</span> : <Badge tone="red">None left</Badge>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1">No spare with this name is on the <Link href="/spare-parts" className="text-brand-600 hover:underline">spare parts list</Link>.</p>
+          )}
         </div>
       )}
 
@@ -373,7 +426,8 @@ function RecordDialog({ kind, part, assetId, today, trigger, from }: { kind: "ch
 }
 
 /** Explains only what is on this drawing. */
-function Key({ parts }: { parts: PartView[] }) {
+function Key({ parts: all }: { parts: PartView[] }) {
+  const parts = all.flatMap((p) => [p, ...p.components]);
   const has = (f: (p: PartView) => boolean) => parts.some(f);
   const rows: [boolean, string, "solid" | "striped" | "clear", string][] = [
     [has((p) => p.status === "not_usable"), PART_COLOR.not_usable, "solid", "Found not usable"],

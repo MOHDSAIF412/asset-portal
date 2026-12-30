@@ -145,6 +145,18 @@ async function main() {
     await shot(page, "04b-parts");
   });
 
+  await step("3D parts: opens a part, shows the spare for a piece inside it, and starts a job for that piece", async () => {
+    const list = page.getByRole("complementary", { name: "Parts" });
+    await list.getByRole("button", { name: /Compressors/ }).click();
+    await list.getByRole("button", { name: /Oil charge/ }).click();
+    await list.getByRole("link", { name: "Compressor oil (sample)" }).waitFor();
+    await shot(page, "04b-parts-inside");
+    await list.getByRole("link", { name: "Raise a job" }).click();
+    await page.waitForURL(/\/work-orders\/new\?asset=.*part=compressor\.oil/);
+    const title = await page.locator("#title").inputValue();
+    if (!/^Compressors, oil charge/.test(title)) throw new Error(`job title "${title}"`);
+  });
+
   let assetUrl = "";
   console.log("QR labels");
   await step("QR label: scanned signed out on a phone, signs in, lands on the asset and reports a fault", async () => {

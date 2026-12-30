@@ -119,7 +119,7 @@ describe("parts on a work order", () => {
     const ev = await db.select({ d: lifecycleEvents.description }).from(lifecycleEvents).where(and(eq(lifecycleEvents.assetId, assetA.id), eq(lifecycleEvents.eventType, "repair_completed")));
     expect(ev.map((e) => e.d).join()).toContain("Parts from stock: 2 pcs V-belt B52.");
     // The 3D parts tab now asks whether the belts were replaced, though nobody typed it on the job.
-    const belts = (await assetParts(db, admin, assetA.id))!.parts.find((p) => p.key === "belts")!;
+    const belts = (await assetParts(db, admin, assetA.id))!.parts.flatMap((p) => p.components).find((c) => c.key === "belts.belt")!;
     expect(belts.jobs).toMatchObject([{ number: wo.woNumber }]);
   });
 
