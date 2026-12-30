@@ -146,6 +146,39 @@ async function main() {
   });
 
   let assetUrl = "";
+  console.log("QR labels");
+  await step("QR label: scanned signed out on a phone, signs in, lands on the asset and reports a fault", async () => {
+    await page.goto(`${BASE}/assets?q=extinguisher`);
+    await page.getByRole("link", { name: "QR labels" }).click();
+    await page.getByRole("button", { name: "Print 1 label" }).waitFor();
+    const code = (await page.getByRole("img", { name: /^QR code for/ }).getAttribute("aria-label"))!.replace("QR code for ", "");
+    await shot(page, "04c-labels");
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const p = await phone.newPage();
+    watched.push(p);
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(`${BASE}/q/${code}`);
+    await p.waitForURL(/\/login\?next=/);
+    await p.fill("#identifier", ADMIN);
+    await p.fill("#password", NEW_PW);
+    await p.click("button[type=submit]");
+    await p.waitForURL(`${BASE}/scan/${code}`);
+    await p.getByRole("heading", { name: /^Fire extinguisher/ }).waitFor();
+    await p.getByRole("button", { name: "Report fault" }).click();
+    await expectText(p, "Say whether it still works");
+    await p.fill("#title", "Pressure gauge in the red");
+    await p.getByText("Yes, with a fault").click();
+    await p.setInputFiles("#faultPhotos", { name: "gauge.png", mimeType: "image/png", buffer: await page.screenshot() });
+    await p.getByRole("button", { name: "Report fault" }).click();
+    await expectText(p, /Fault reported as WO-/);
+    await expectText(p, "1 open job on this asset");
+    await shot(p, "04d-scan-phone");
+    await p.goto(`${BASE}/q/NO-SUCH-CODE`);
+    await expectText(p, "This label doesn't open an asset for you");
+    watched.splice(watched.indexOf(p), 1);
+    await phone.close();
+  });
+
   console.log("Create, edit, archive");
   await step("form blocks invalid input with field errors and keeps what was typed", async () => {
     await page.goto(`${BASE}/assets/new`);
@@ -856,14 +889,18 @@ async function main() {
     await p3.getByTestId("recovery-codes").waitFor({ timeout: 8000 });
     await shot(p3, "28-mfa-recovery");
     await p3ctx.clearCookies();
-    await login(p3, "smoke.fm", "Fm-smoke-pass-1");
+    // Starts from a scanned label, which both sign-in steps must remember.
+    await p3.goto(`${BASE}/q/AST-000001`);
+    await p3.fill("#identifier", "smoke.fm");
+    await p3.fill("#password", "Fm-smoke-pass-1");
+    await p3.click("button[type=submit]");
     await p3.waitForURL(/\/login\/mfa/);
     await p3.fill("#code", "000000");
     await p3.click("button[type=submit]");
     await expectText(p3, "didn't match");
     await p3.fill("#code", totpAt(mfaSecret, stepAt(Date.now()) + 1));
     await p3.click("button[type=submit]");
-    await p3.waitForURL((u) => !u.pathname.startsWith("/login"));
+    await p3.waitForURL(`${BASE}/scan/AST-000001`);
   });
 
   await step("admin sees two-factor is on, switches it off, and adds the FM's email", async () => {

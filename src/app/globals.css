@@ -129,3 +129,6 @@ input[type="file"]::file-selector-button {
   .lifecycle-dash table { font-size: 9px; }
   .lifecycle-dash th, .lifecycle-dash td { padding: 4px 6px; }
 }
+
+/* QR label sheets: the label stock sets the page size, so nothing around the labels may take room. */
+@media print { main:has(.label-sheets) { max-width: none; padding: 0; } }

@@ -466,7 +466,7 @@ export function parseListQuery(params: Record<string, string | string[] | undefi
   return r.success ? r.data : listQuerySchema.parse({});
 }
 
-async function listConditions(db: DbOrTx, actor: Actor, q: z.output<typeof listQuerySchema>) {
+export async function listConditions(db: DbOrTx, actor: Actor, q: z.output<typeof listQuerySchema>) {
   const conds: (SQL | undefined)[] = [eq(assets.orgId, actor.orgId), scopeFilter(actor, assets.locationPath)];
   if (q.archived === "exclude") conds.push(isNull(assets.archivedAt));
   if (q.archived === "only") conds.push(isNotNull(assets.archivedAt));
@@ -478,6 +478,7 @@ async function listConditions(db: DbOrTx, actor: Actor, q: z.output<typeof listQ
         ilike(assets.name, like),
         ilike(assets.serialNumber, like),
         ilike(assets.assetTag, like),
+        ilike(assets.qrRef, like),
         ilike(assets.legacyId, like),
         ilike(assets.manufacturer, like),
         ilike(assets.modelNumber, like),

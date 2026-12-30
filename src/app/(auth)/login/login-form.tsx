@@ -4,10 +4,11 @@ import { loginAction } from "@/app/actions/auth";
 import { Submit, FormMessage } from "@/components/forms";
 import { Field, inputClass } from "@/components/ui";
 
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string | null }) {
   const [state, action] = useActionState(loginAction, {});
   return (
     <form action={action} className="space-y-4">
+      {next && <input type="hidden" name="next" value={next} />}
       <Field label="User ID, employee ID or email" htmlFor="identifier">
         <input id="identifier" name="identifier" autoComplete="username" autoCapitalize="none" spellCheck={false} required className={inputClass} autoFocus />
       </Field>
