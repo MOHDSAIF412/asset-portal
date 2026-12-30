@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeftRight, Bell, CalendarClock, CalendarRange, ChartColumn, ClipboardCheck, ClipboardList, FileUp, HardHat, HeartPulse, LayoutDashboard, PackageX, Search, Settings, ShieldCheck, Sparkles, Stamp, Boxes, Users } from "lucide-react";
+import { ArrowLeftRight, Bell, CalendarClock, CalendarRange, ChartColumn, ClipboardCheck, ClipboardList, FileUp, HardHat, HeartPulse, LayoutDashboard, Package, PackageX, Search, Settings, ShieldCheck, Sparkles, Stamp, Boxes, Users } from "lucide-react";
 import { requireActor } from "@/server/request";
 import { logoutAction } from "@/app/actions/auth";
 import { MobileNav, NavLink } from "@/components/nav-link";
@@ -31,6 +31,7 @@ const NAV: { section?: string; items: Item[] }[] = [
       { href: "/ppm", label: "PPM schedules", icon: CalendarClock, perm: "ppm:view" },
       { href: "/inspections", label: "Inspections", icon: ClipboardCheck, perm: "inspections:view" },
       { href: "/approvals", label: "Approvals", icon: Stamp, perm: "maintenance:view", show: canSeeApprovals },
+      { href: "/spare-parts", label: "Spare parts", icon: Package, perm: "stock:view" },
       { href: "/contractors", label: "Contractors", icon: HardHat, perm: "contractors:view" },
     ],
   },

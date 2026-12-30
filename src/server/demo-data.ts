@@ -6,6 +6,7 @@ import { createNode } from "./services/locations";
 import { saveCategory, saveDiscipline, saveField } from "./services/categories";
 import { createAsset } from "./services/assets";
 import { saveContractor } from "./services/contractors";
+import { saveSparePart } from "./services/stock";
 import { createSchedule } from "./services/ppm";
 import { addDays, todayIso } from "@/lib/dates";
 
@@ -85,5 +86,13 @@ export async function loadDemoData(db: DbOrTx, adminUserId: string) {
   const today = todayIso();
   await createSchedule(db, actor, made["AHU-GF-01"], { title: "Monthly AHU service", workType: "preventive", frequency: "Monthly", nextDueOn: addDays(today, 5), leadDays: 7, tasks: "Check belts and bearings\nClean or replace filters\nCheck drain pan and condensate line\nRecord supply and return temperatures" });
   await createSchedule(db, actor, made["Villa 01 split AC – living room"], { title: "Quarterly split AC service", workType: "preventive", frequency: "Quarterly", nextDueOn: addDays(today, 40), leadDays: 7, contractorId: cooling.id, tasks: "Clean filters and coil\nCheck refrigerant pressures\nClean drain line" });
+
+  // A small store in the plant room and a central one. One part is below its minimum.
+  const spare = (code: string, name: string, unit: string, categoryId: string, minLevel: number, opening: number, locationId: string | null, shelf: string) =>
+    saveSparePart(db, actor, null, { code, name, unit, categoryId, minLevel, opening, locationId, shelf });
+  await spare("DEMO-BELT-B52", "V-belt B52 (sample)", "pcs", ahu.id, 4, 6, plant.id, "A1");
+  await spare("DEMO-FLT-G4", "Panel filter G4 592 x 592 (sample)", "pcs", ahu.id, 12, 8, plant.id, "A2");
+  await spare("DEMO-OIL-RL68", "Compressor oil (sample)", "litre", chillers.id, 20, 40, null, "C3");
+  await spare("DEMO-BAT-12V", "Generator starting battery 12 V (sample)", "pcs", gen.id, 2, 2, null, "D1");
   return true;
 }
