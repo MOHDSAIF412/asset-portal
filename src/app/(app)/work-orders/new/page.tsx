@@ -11,10 +11,12 @@ import { Card, PageHeader, btnClass, inputClass } from "@/components/ui";
 import { OpStatus } from "@/components/status";
 import { RaiseWorkOrderForm } from "@/components/maintenance-forms";
 import { todayIso } from "@/lib/dates";
+import { fullName, NEEDS_ACTION, statusLabel } from "@/lib/parts";
+import { assetParts } from "@/server/services/parts";
 
 export const metadata = { title: "Raise work order" };
 
-export default async function NewWorkOrder({ searchParams }: { searchParams: Promise<{ asset?: string; q?: string }> }) {
+export default async function NewWorkOrder({ searchParams }: { searchParams: Promise<{ asset?: string; q?: string; part?: string }> }) {
   const actor = await requireActor("maintenance:create");
   const sp = await searchParams;
   const crumbs = [{ href: "/work-orders", label: "Work orders" }, { label: "Raise" }];
@@ -49,6 +51,13 @@ export default async function NewWorkOrder({ searchParams }: { searchParams: Pro
     if (e instanceof AppError && e.status === 404) notFound();
     throw e;
   });
+  // From the 3D parts tab: start the form with the part and what is known about it.
+  const parts = sp.part && actor.permissions.has("condition:view") ? ((await assetParts(db, actor, asset.id))?.parts ?? []) : [];
+  const owner = parts.find((p) => p.key === sp.part || p.components.some((c) => c.key === sp.part));
+  const part = owner && (owner.components.find((c) => c.key === sp.part) ?? owner);
+  const name = part && (part === owner ? part.name : fullName(owner.name, part.name));
+  // "Oil charge: age unknown" is no job title, so a part with nothing wrong only gives its name.
+  const about = part && (NEEDS_ACTION.has(part.status) ? { title: `${name}: ${statusLabel(part).toLowerCase()}`, problem: part.why } : { title: name!, problem: "" });
   const [contractors, people, labels] = await Promise.all([contractorOptions(db, actor), assigneeOptions(db, actor, asset.id), pathLabels(db, [asset.locationPath])]);
   return (
     <>
@@ -66,7 +75,7 @@ export default async function NewWorkOrder({ searchParams }: { searchParams: Pro
           </div>
         </div>
       </Card>
-      <RaiseWorkOrderForm assetId={asset.id} maintainable={asset.maintenanceClass === "maintainable"} contractors={contractors} people={people} today={todayIso()} lockContractor={actor.contractorId} />
+      <RaiseWorkOrderForm assetId={asset.id} maintainable={asset.maintenanceClass === "maintainable"} contractors={contractors} people={people} today={todayIso()} lockContractor={actor.contractorId} start={about} />
     </>
   );
 }

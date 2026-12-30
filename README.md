@@ -190,6 +190,11 @@ standard life. *Play the tour* flies from part to part, worst first.
 
 - `src/lib/part-catalogue.ts` lists 17 equipment types, their parts, each part's standard life and the source of that
   figure. Figures marked `estimate` are trade rules of thumb with no published table behind them, and the screen says so.
+- `src/lib/part-components.ts` lists the components inside each part, with what to look for on each. Clicking a part
+  opens it into its components. A component is recorded under `part.component`, for example `starter.contactors`.
+- A component has its own life only where that is known to differ from the part's. Without one, and without a record of
+  its own, it shows what the whole part shows. Replacing a part makes everything inside it new. A component that a person
+  found bad colours its part; one that is only old does not.
 - `src/lib/part-shapes.ts` holds the drawings as data. They show a typical layout, not a maker's drawing of the unit.
 - `src/lib/parts.ts` holds the rules. **Age never says a part is broken**: past its life a part is "past standard life",
   striped and see-through. Only a recorded check makes a part "poor" or "not usable", drawn solid.
@@ -200,6 +205,8 @@ standard life. *Play the tour* flies from part to part, worst first.
   tab says so instead of showing a wrong drawing.
 - Checks and replacements are append-only (`part_records`) and also appear on the timeline. They do not change the
   asset's condition grade or health score.
+- *Spares in stock* lists spares whose name contains the part or component, kept for the asset's category or for none. It
+  needs `stock:view`. *Raise a job* opens a new work order with the title and problem filled in (`maintenance:create`).
 - Seeing the tab needs `condition:view`, recording `condition:create`, voiding `condition:edit`.
 
 ### QR labels

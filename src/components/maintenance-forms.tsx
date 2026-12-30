@@ -41,7 +41,7 @@ function TextArea({ name, label, state, rows = 3, required, hint, defaultValue, 
 
 /* Raise ----------------------------------------------------------- */
 
-export function RaiseWorkOrderForm({ assetId, maintainable, contractors, people, today, lockContractor }: { assetId: string; maintainable: boolean; contractors: Opt[]; people: Person[]; today: string; lockContractor?: string | null }) {
+export function RaiseWorkOrderForm({ assetId, maintainable, contractors, people, today, lockContractor, start }: { assetId: string; maintainable: boolean; contractors: Opt[]; people: Person[]; today: string; lockContractor?: string | null; start?: { title: string; problem: string } }) {
   const [state, action] = useActionState(raiseWorkOrderAction, {});
   const types = opts(WORK_TYPE).filter(([k]) => maintainable || (k !== "preventive" && k !== "planned"));
   return (
@@ -49,10 +49,10 @@ export function RaiseWorkOrderForm({ assetId, maintainable, contractors, people,
       <input type="hidden" name="assetId" value={assetId} />
       <Card title="What needs doing">
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextInput name="title" label="Job title" required state={state} placeholder="e.g. AHU-3 supply fan noisy" className="sm:col-span-2" />
+          <TextInput name="title" label="Job title" required state={state} defaultValue={start?.title} placeholder="e.g. AHU-3 supply fan noisy" className="sm:col-span-2" />
           <SelectInput name="workType" label="Type of work" options={types} defaultValue="reactive" state={state} required />
           <SelectInput name="priority" label="Priority" options={opts(WORK_PRIORITY)} defaultValue="medium" state={state} required hint="Sets the due date if you leave it blank: emergency today, high 2 days, medium 7, low 30" />
-          <TextArea name="problem" label="Problem reported" state={state} className="sm:col-span-2" placeholder="What the caller or inspector saw" />
+          <TextArea name="problem" label="Problem reported" state={state} defaultValue={start?.problem} className="sm:col-span-2" placeholder="What the caller or inspector saw" />
           <TextInput name="reportedOn" label="Reported on" type="date" defaultValue={today} max={today} required state={state} />
           <TextInput name="reportedBy" label="Reported by" state={state} hint="Caller, tenant or inspector" />
           <TextInput name="scheduledFor" label="Scheduled for" type="date" state={state} />

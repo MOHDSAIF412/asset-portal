@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessParts, LIFE_SOURCES, matchModel, PART_MODELS, partsMentioned, partsSummary, statusLabel, worstFirst, type AssessInput, type PartRecord } from "@/lib/parts";
+import { assessParts, fullName, headline, insideText, LIFE_SOURCES, needsAction, matchModel, PART_MODELS, partsMentioned, partsSummary, statusLabel, worstFirst, type AssessInput, type PartRecord } from "@/lib/parts";
 import { MODEL_RULES } from "@/lib/part-catalogue";
 import { assetAgeYears } from "@/lib/dates";
 import { DRAWINGS } from "@/lib/part-shapes";
@@ -16,13 +16,26 @@ describe("catalogue and drawings agree", () => {
     for (const m of PART_MODELS) {
       const keys = m.parts.map((p) => p.key).sort();
       expect(new Set(keys).size, m.key).toBe(keys.length);
-      expect([...new Set(DRAWINGS[m.key].shapes.map((s) => s.part))].sort(), m.key).toEqual(keys);
+      const inside = m.parts.flatMap((p) => p.components.map((c) => `${p.key}.${c.key}`)).sort();
+      expect(new Set(inside).size, m.key).toBe(inside.length);
+      const drawn = new Set(DRAWINGS[m.key].shapes.map((s) => s.part));
+      expect([...drawn].filter((k) => k.includes(".")).sort(), m.key).toEqual(inside);
+      expect([...new Set([...drawn].map((k) => k.split(".")[0]))].sort(), m.key).toEqual(keys);
       expect(Object.keys(DRAWINGS[m.key].apart).sort(), m.key).toEqual(keys);
+      for (const k of Object.keys(DRAWINGS[m.key].open ?? {})) expect(inside, `${m.key} opens ${k}`).toContain(k);
       for (const p of m.parts) {
         expect(p.years, `${m.key}.${p.key}`).toBeGreaterThan(0);
         expect(LIFE_SOURCES[p.source]).toBeTruthy();
         expect(Boolean(p.followsAsset)).toBe(p.source === "register");
         expect(() => new RegExp(p.words)).not.toThrow();
+        for (const c of p.components) {
+          const at = `${m.key}.${p.key}.${c.key}`;
+          expect(`${p.key}.${c.key}`.length, at).toBeLessThanOrEqual(40);
+          expect(Boolean(c.years), at).toBe(Boolean(c.source));
+          if (c.source) expect(LIFE_SOURCES[c.source], at).toBeTruthy();
+          expect(c.look.length, at).toBeGreaterThan(10);
+          expect(() => new RegExp(c.words)).not.toThrow();
+        }
       }
     }
     for (const [, k] of MODEL_RULES) expect(model(k)).toBeTruthy();
@@ -125,11 +138,59 @@ describe("what people recorded", () => {
   });
   it("puts the worst first and sums up found and estimated apart", () => {
     const ps = run({ records: [rec({ partKey: "engine", state: "not_usable" }), rec({ partKey: "exhaust", state: "poor" })] });
-    expect(worstFirst(ps).slice(0, 3).map((p) => p.key)).toEqual(["engine", "exhaust", "battery"]);
-    expect(partsSummary(ps)).toBe("1 part found not usable, 1 found poor, 2 past standard life by age, 2 worn or near the end, out of 9.");
+    expect(worstFirst(ps).slice(0, 3).map((p) => p.key)).toEqual(["engine", "exhaust", "hoses"]);
+    expect(partsSummary(ps)).toMatch(/^1 part found not usable, 1 found poor, 2 past standard life by age, 2 worn or near the end, out of 9\. Inside them, \d+ components past standard life by age/);
   });
   it("finds parts named in a job's text", () => {
-    expect(partsMentioned(model("generator"), "2 x 12V batteries, fan belt")).toEqual(["battery", "hoses"]);
+    expect(partsMentioned(model("generator"), "2 x 12V batteries, fan belt")).toEqual(["battery.cells", "hoses.belt"]);
     expect(partsMentioned(model("generator"), null)).toEqual([]);
+  });
+  it("gives words to the longest name, so a charger is not also a battery", () => {
+    expect(partsMentioned(model("generator"), "Battery charger")).toEqual(["battery.charger"]);
+    expect(partsMentioned(model("chiller"), "Contactor 95 A")).toEqual(["starter.contactors"]);
+  });
+});
+
+describe("components inside a part", () => {
+  const chiller = (records: PartRecord[] = [], over: Partial<AssessInput> = {}) => run({ model: model("chiller"), assetName: "Chiller 2", records, ...over });
+  const piece = (ps: ReturnType<typeof run>, k: string) => part(ps, k.split(".")[0]).components.find((c) => c.key === k)!;
+
+  it("shows what the part shows until it has a life or a record of its own", () => {
+    const ps = chiller([rec({ partKey: "compressor", state: "not_usable" })]);
+    expect(piece(ps, "compressor.windings")).toMatchObject({ follows: true, status: "not_usable", evidence: "checked", parent: "compressor" });
+    expect(piece(ps, "compressor.windings").why).toContain("Nothing is recorded on this piece alone");
+    expect(piece(ps, "compressor.bearings").follows).toBe(false);
+    const own = piece(chiller([rec({ partKey: "compressor.windings", state: "worn" })]), "compressor.windings");
+    expect(own).toMatchObject({ follows: false, status: "worn", evidence: "checked" });
+  });
+  it("age alone never says a component is poor or not usable, on any equipment", () => {
+    for (const m of PART_MODELS)
+      for (const c of run({ model: model(m.key), start: "1950-01-01" }).flatMap((p) => p.components)) {
+        expect(["past_life", "unknown"], `${m.key} ${c.key}`).toContain(c.status);
+        expect(c.evidence).not.toBe("checked");
+      }
+  });
+  it("replacing the part makes what is inside it new, and retires older checks", () => {
+    const old = rec({ partKey: "starter.contactors", state: "poor", doneOn: "2026-01-05" });
+    const fresh = rec({ partKey: "starter", kind: "replacement", state: null, doneOn: "2026-02-01" });
+    const c = piece(chiller([old, fresh]), "starter.contactors");
+    expect(c).toMatchObject({ status: "within_life", fittedOn: "2026-02-01", check: null });
+    expect(c.why).toContain("Came with the whole part");
+    expect(part(chiller([rec({ partKey: "starter.contactors", kind: "replacement", state: null })]), "starter").replaced).toBe(false);
+  });
+  it("a component a person found bad colours its part; one that is only old does not", () => {
+    const byAge = part(chiller([], { start: "2014-04-20" }), "compressor");
+    expect(byAge.components.some((c) => !c.follows && c.status === "past_life")).toBe(true);
+    expect(headline(byAge)).toBe(byAge);
+    const ps = chiller([rec({ partKey: "starter.contactors", state: "not_usable" })]);
+    expect(headline(part(ps, "starter")).key).toBe("starter.contactors");
+    expect(worstFirst(ps)[0].key).toBe("starter");
+    expect(needsAction(part(ps, "starter"))).toBe(true);
+    expect(insideText(part(ps, "starter"))).toMatch(/^Inside: Contactors not usable/);
+    expect(partsSummary(ps)).toContain("Inside them, 1 component found not usable");
+  });
+  it("keeps short forms in capitals in a full name", () => {
+    expect(fullName("Starter panel", "Contactors")).toBe("Starter panel, contactors");
+    expect(fullName("Capacitors", "DC capacitors")).toBe("Capacitors, DC capacitors");
   });
 });

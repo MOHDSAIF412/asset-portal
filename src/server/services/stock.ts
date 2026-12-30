@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { assetCategories, assets, locationNodes, spareParts, stockMovements, users, workOrders } from "@/db/schema";
 import type { DbOrTx } from "@/server/db";
@@ -231,6 +231,20 @@ export async function partOptions(db: DbOrTx, actor: Actor, assetId: string) {
   return rows
     .map(({ categoryId, store, ...r }) => ({ ...r, store: store ?? CENTRAL_STORE, fits: Boolean(categoryId && a?.ids.includes(categoryId)) }))
     .sort((x, y) => Number(y.fits) - Number(x.fits));
+}
+
+export type Spare = { id: string; code: string; name: string; unit: string; onHand: number; short: boolean; store: string };
+/** Active spares that could fit an asset: listed for its category, or for none. An empty shelf is included on purpose. */
+export async function sparesForAsset(db: DbOrTx, actor: Actor, a: { categoryId: string | null; subcategoryId: string | null; typeId: string | null }): Promise<Spare[]> {
+  assertCan(actor, "stock:view");
+  const kinds = [a.categoryId, a.subcategoryId, a.typeId].filter((x): x is string => Boolean(x));
+  const rows = await db
+    .select({ id: spareParts.id, code: spareParts.code, name: spareParts.name, unit: spareParts.unit, onHand: spareParts.onHand, short: sql<boolean>`coalesce(${isShort}, false)`, store: locationNodes.name })
+    .from(spareParts)
+    .leftJoin(locationNodes, eq(locationNodes.id, spareParts.locationId))
+    .where(and(eq(spareParts.orgId, actor.orgId), eq(spareParts.active, true), visible(actor), or(isNull(spareParts.categoryId), kinds.length ? inArray(spareParts.categoryId, kinds) : undefined)))
+    .orderBy(asc(spareParts.name));
+  return rows.map((r) => ({ ...r, store: r.store ?? CENTRAL_STORE }));
 }
 
 /* ------------------------------------------------------------------ */

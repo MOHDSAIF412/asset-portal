@@ -5,6 +5,7 @@ import { assetEvaluations, lifecycleEvents, partRecords } from "@/db/schema";
 import type { Actor } from "@/server/actor";
 import { archiveAsset, createAsset } from "@/server/services/assets";
 import { addPartRecord, assetParts, voidPartRecord } from "@/server/services/parts";
+import { saveSparePart } from "@/server/services/stock";
 import { recordPastService } from "@/server/services/work-orders";
 import { toAppError } from "@/server/errors";
 import { addDays, addMonths, todayIso } from "@/lib/dates";
@@ -81,10 +82,35 @@ describe("parts of an asset", () => {
     const a = await ahu({ name: "AHU jobs" });
     const wo = await recordPastService(db, admin, { assetId: a.id, workType: "corrective", title: "Belt squeal", completedOn: yearsAgo(1), workPerformed: "Changed belts", partsReplaced: "2 x V-belts" });
     let b = await part(a.id, "belts");
-    expect(b).toMatchObject({ status: "unknown", jobs: [{ number: wo.woNumber }] });
+    expect(b).toMatchObject({ status: "unknown", jobs: [] });
+    expect(b.components.find((c) => c.key === "belts.belt")).toMatchObject({ jobs: [{ number: wo.woNumber }] });
     await addPartRecord(db, admin, a.id, { partKey: "belts", kind: "replacement", doneOn: yearsAgo(1), reference: wo.woNumber });
     b = await part(a.id, "belts");
     expect(b).toMatchObject({ status: "within_life", jobs: [] });
+  });
+
+  it("records a component on its own, under its part's name", async () => {
+    const a = await ahu({ name: "AHU component" });
+    const r = await addPartRecord(db, admin, a.id, { partKey: "motor.windings", kind: "check", state: "poor", doneOn: today });
+    const m = await part(a.id, "motor");
+    expect(m).toMatchObject({ status: "within_life", history: [] });
+    expect(m.components.find((c) => c.key === "motor.windings")).toMatchObject({ status: "poor", follows: false, history: [{ id: r.id }] });
+    expect((await fields(addPartRecord(db, admin, a.id, { partKey: "motor.nothing", kind: "check", state: "good", doneOn: today })))?.fieldErrors?.partKey).toBeTruthy();
+    await voidPartRecord(db, admin, r.id, "Wrong asset entered");
+    const events = await db.select({ d: lifecycleEvents.description }).from(lifecycleEvents).where(eq(lifecycleEvents.assetId, a.id));
+    expect(events.map((e) => e.d)).toEqual(expect.arrayContaining(["Fan motor, motor windings checked: poor", expect.stringMatching(/\(Fan motor, motor windings\) voided/)]));
+  });
+
+  it("lists matching spares, only for those who may see stock, and only for this kind of asset", async () => {
+    const a = await ahu({ name: "AHU spares" });
+    await saveSparePart(db, admin, null, { code: "SP-VB", name: "V-belt SPA 1250", unit: "pcs", opening: 3, minLevel: 4 });
+    await saveSparePart(db, admin, null, { code: "SP-VB-FF", name: "V-belt for a treadmill", unit: "pcs", opening: 1, categoryId: f.ff.id });
+    const b = await part(a.id, "belts");
+    expect(b.spares?.map((s) => s.code)).toEqual(["SP-VB"]);
+    expect(b.components.find((c) => c.key === "belts.belt")!.spares).toMatchObject([{ code: "SP-VB", onHand: 3, short: true }]);
+    expect((await part(a.id, "coil")).spares).toEqual([]);
+    const blind = { ...admin, permissions: new Set([...admin.permissions].filter((p) => !p.startsWith("stock:"))) } as Actor;
+    expect((await part(a.id, "belts", blind)).spares).toBeNull();
   });
 
   it("follows permissions and sites", async () => {
