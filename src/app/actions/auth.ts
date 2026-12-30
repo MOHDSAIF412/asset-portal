@@ -10,10 +10,12 @@ import { IP_WINDOW_MINUTES, loginThrottle } from "@/server/auth/throttle";
 import { clearMfaCookie, clearSessionCookie, clientIp, getMfaCookie, getSessionToken, requireActor, runTx, setMfaCookie, setSessionCookie, type ActionState } from "@/server/request";
 import { changeOwnPassword, completeTokenPassword } from "@/server/services/users";
 import { findUserByIdentifier } from "@/server/auth/core";
+import { scanReturn } from "@/lib/labels";
 
 export async function loginAction(_: ActionState, form: FormData): Promise<ActionState> {
   const identifier = String(form.get("identifier") ?? "");
   const password = String(form.get("password") ?? "");
+  const next = scanReturn(form.get("next"));
   if (!identifier || !password) return { error: "Enter your User ID and password" };
   const ip = await clientIp();
   if (!loginThrottle.take(ip)) return { error: `Too many failed sign-ins from this network. Wait ${IP_WINDOW_MINUTES} minutes and try again.` };
@@ -37,10 +39,10 @@ export async function loginAction(_: ActionState, form: FormData): Promise<Actio
   }
   if (r.mfa) {
     await setMfaCookie(r.challenge);
-    redirect("/login/mfa");
+    redirect(next ? `/login/mfa?next=${encodeURIComponent(next)}` : "/login/mfa");
   }
   await setSessionCookie(r.token);
-  redirect(r.mustChangePassword ? "/account/password" : "/");
+  redirect(r.mustChangePassword ? "/account/password" : (next ?? "/"));
 }
 
 /** Second step of sign-in for accounts with two-factor on. Wrong codes count towards the same lockout as passwords. */
@@ -67,7 +69,7 @@ export async function mfaLoginAction(_: ActionState, form: FormData): Promise<Ac
   }
   await clearMfaCookie();
   await setSessionCookie(r.token);
-  redirect(r.mustChangePassword ? "/account/password" : r.via === "recovery" ? "/account/security?recovery=1" : "/");
+  redirect(r.mustChangePassword ? "/account/password" : r.via === "recovery" ? "/account/security?recovery=1" : (scanReturn(form.get("next")) ?? "/"));
 }
 
 export async function forgotPasswordAction(_: ActionState, form: FormData): Promise<ActionState> {

@@ -132,6 +132,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
         subtitle={<span title={p.locationLabel}>{placeParts(p.locationLabel).join(" › ")}</span>}
         actions={
           <>
+            {!a.archivedAt && <LinkButton href={`/assets/labels?id=${a.id}`}>QR label</LinkButton>}
             {actor.permissions.has("assets:edit") && !a.archivedAt && <LinkButton href={`/assets/${a.id}/edit`}>Edit</LinkButton>}
             {actor.permissions.has("assets:delete") && <ArchiveButton id={a.id} code={a.assetCode} archived={Boolean(a.archivedAt)} />}
           </>

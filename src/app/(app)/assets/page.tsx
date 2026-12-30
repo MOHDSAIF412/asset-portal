@@ -68,6 +68,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                 <a className={cx(btnClass("secondary"), "max-sm:hidden")} href={`/api/export/assets?format=csv${exportQs ? `&${exportQs}` : ""}`}>Export CSV</a>
               </>
             )}
+            {res.total > 0 && q.archived !== "only" && <LinkButton className="max-sm:hidden" href={`/assets/labels${params({ page: undefined, pageSize: undefined, archived: undefined, sort: undefined, dir: undefined })}`}>QR labels</LinkButton>}
             {actor.permissions.has("import_export:view") && <LinkButton href="/assets/import">Import</LinkButton>}
             {actor.permissions.has("assets:create") && <LinkButton variant="primary" href="/assets/new">Add asset</LinkButton>}
           </>

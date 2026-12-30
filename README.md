@@ -191,6 +191,19 @@ standard life. *Play the tour* flies from part to part, worst first.
   asset's condition grade or health score.
 - Seeing the tab needs `condition:view`, recording `condition:create`, voiding `condition:edit`.
 
+### QR labels
+
+*QR labels* in the asset register prints a label for every asset the filters show, place by place; *QR label* on an
+asset prints one. Stock: A4 sheets L7160, L7163 and L7165, and 50 × 30 or 100 × 50 mm label printers (`src/lib/labels.ts`).
+
+- A label holds `APP_URL/q/<asset code>`. **Set `APP_URL` to the permanent address before printing**: a printed label
+  can't be changed. Never change the `/q/` route either; it only forwards, so the page behind it is free to move.
+- Scanning needs a sign-in, which then continues to the asset. `scanReturn` lets sign-in continue to a scanned asset and
+  nowhere else. An asset on a site the person isn't assigned to looks the same as an unknown code.
+- The scan page (`/scan/<asset code>`) shows open jobs, reports a fault (`maintenance:create`) and adds photos
+  (`documents:create`). A fault is an ordinary work order: *it stopped* makes it a breakdown and sets the asset out of
+  service, anything else is reactive work.
+
 ## Security model
 
 - Login by assigned User ID, employee ID or email (case-insensitive) + password.
