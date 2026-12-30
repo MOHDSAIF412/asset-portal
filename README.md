@@ -215,6 +215,24 @@ asset prints one. Stock: A4 sheets L7160, L7163 and L7165, and 50 Ã— 30 or 100 Ã
   (`documents:create`). A fault is an ordinary work order: *it stopped* makes it a breakdown and sets the asset out of
   service, anything else is reactive work.
 
+### Spare parts
+
+**Spare parts** in the menu is the stock list: what is kept, where, how many, and the minimum to hold. On a work order,
+*Take a part* books parts out for that job and *Return* puts leftovers back.
+
+- One row is one part in one store. The same part in two stores is two rows, each with its own count and minimum.
+- A part with no location is in the central store: everyone with stock access can see and use it, but only people with
+  access to all locations can change it. Other parts follow the user's locations.
+- A count changes only through a `stock_movements` row (opening, received, used, returned, counted), written under a row
+  lock together with the new balance. The history is append-only; a mistake is put right with a new count and a reason.
+- Below minimum means fewer than the minimum. When a part drops through it, people with `stock:edit` for that location
+  get a notification, and the dashboard lists it.
+- Parts can be taken while a job is open and returned until it is closed. On closing, what was used is written into the
+  asset's history, and the 3D parts tab asks whether that part was replaced. Taking a part never sets a part's
+  condition by itself: `part_records` stays something a person records.
+- Taking a part needs `maintenance:edit` and `stock:view`. Contractors have no stock access by default. There are no
+  prices in stock on purpose.
+
 ## Security model
 
 - Login by assigned User ID, employee ID or email (case-insensitive) + password.

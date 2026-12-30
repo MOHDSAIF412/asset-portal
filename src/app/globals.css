@@ -105,7 +105,7 @@ input[type="file"]::file-selector-button {
   .stack-table > :is(tbody, tfoot) > tr > td { display: block; min-width: 0; max-width: none; padding: 0; border: 0; text-align: left; white-space: normal; }
   .stack-table > :is(tbody, tfoot) > tr > td:empty, .stack-table > :is(tbody, tfoot) > tr > td[data-blank] { display: none; }
   .stack-table > :is(tbody, tfoot) > tr > td.stack-first { order: -1; }
-  .stack-table > :is(tbody, tfoot) > tr > td[data-label] { display: flow-root; min-height: 1.25rem; padding-left: 7.25rem; }
+  .stack-table > :is(tbody, tfoot) > tr > td[data-label]:not([data-blank]) { display: flow-root; min-height: 1.25rem; padding-left: 7.25rem; }
   .stack-table > :is(tbody, tfoot) > tr > td[data-label]::before { content: attr(data-label); float: left; width: 6.75rem; margin-left: -7.25rem; font-size: 0.8125rem; line-height: 1.25rem; color: var(--color-muted); }
   /* Two facts a row with the heading above each, for cards that would otherwise run long. */
   .stack-table.stack-pairs > tbody > tr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.625rem 1rem; }

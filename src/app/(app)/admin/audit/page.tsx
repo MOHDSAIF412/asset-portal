@@ -5,7 +5,7 @@ import { listAudit } from "@/server/services/audit-log";
 import { Card, EmptyState, PageHeader, Pagination, Table, btnClass, inputClass, td, th } from "@/components/ui";
 
 export const metadata = { title: "Audit Log" };
-const ENTITIES = ["asset", "user", "role", "location", "location_level", "category", "discipline", "import"];
+const ENTITIES = ["asset", "user", "role", "location", "location_level", "category", "discipline", "work_order", "spare_part", "import"];
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const actor = await requireActor("audit:view");
@@ -15,7 +15,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     const u = new URLSearchParams(Object.entries({ ...sp, page: String(page) }).filter(([, v]) => v) as [string, string][]);
     return `/admin/audit?${u}`;
   };
-  const link = (type: string, id: string | null) => (id && type === "asset" ? `/assets/${id}` : id && type === "user" ? `/admin/users/${id}` : null);
+  const link = (type: string, id: string | null) => (id && type === "asset" ? `/assets/${id}` : id && type === "user" ? `/admin/users/${id}` : id && type === "spare_part" ? `/spare-parts/${id}` : null);
   return (
     <>
       <PageHeader title="Audit log" subtitle="Entries cannot be edited or deleted." />

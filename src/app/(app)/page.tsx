@@ -8,6 +8,7 @@ import { portfolioSummary } from "@/server/services/lifecycle";
 import { maintenanceStats } from "@/server/services/work-orders";
 import { ppmStats } from "@/server/services/ppm";
 import { dueInspections } from "@/server/services/inspections";
+import { stockShortCount } from "@/server/services/stock";
 import { disposalStats } from "@/server/services/disposals";
 import { HealthRing } from "@/components/health";
 import { DecisionBand, STAGE_COLOR, STAGE_ORDER } from "@/components/lifecycle-charts";
@@ -52,6 +53,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const mnt = has("maintenance:view") ? await maintenanceStats(db, actor) : null;
   const ppm = has("ppm:view") ? await ppmStats(db, actor) : null;
   const disp = has("disposal:view") ? await disposalStats(db, actor) : null;
+  const short = has("stock:view") ? await stockShortCount(db, actor) : 0;
   const sp = await searchParams;
   const t = s.totals.total;
   const fromMap = (m: Record<string, number>, labels: Record<string, string>) => Object.entries(labels).map(([key, label]) => ({ key, label, n: m[key] ?? 0 })).filter((r) => r.n > 0);
@@ -65,6 +67,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     { n: s.byCondition.critical ?? 0, label: "Assets in critical condition", href: "/assets?condition=critical", late: true },
     { n: life?.byRecommendation.replace ?? 0, label: "Assets to replace now", href: "/assets?recommendation=replace&sort=risk&dir=desc", late: true },
     { n: s.byStatus.under_repair ?? 0, label: "Assets under repair", href: "/assets?operationalStatus=under_repair" },
+    { n: short, label: "Spare parts below minimum", href: "/spare-parts?show=short" },
     { n: mnt?.awaiting ?? 0, label: "Jobs awaiting verification", href: "/work-orders?status=completed" },
     { n: disp?.requested ?? 0, label: "Disposals awaiting approval", href: "/disposals?status=requested" },
     { n: due?.filter((d) => !d.overdue).length ?? 0, label: "Inspections due in 30 days", href: "/inspections?days=30" },
