@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeftRight, Bell, CalendarClock, CalendarRange, ChartColumn, ClipboardCheck, ClipboardList, FileUp, HardHat, HeartPulse, LayoutDashboard, Package, PackageX, Search, Settings, ShieldCheck, Sparkles, Stamp, Boxes, Users } from "lucide-react";
+import { ArrowLeftRight, Bell, CalendarClock, CalendarRange, ChartColumn, ClipboardCheck, ClipboardList, FileUp, HardHat, HeartPulse, LayoutDashboard, Package, PackageX, PhoneCall, Search, Settings, ShieldCheck, Sparkles, Stamp, Boxes, Users } from "lucide-react";
 import { requireActor } from "@/server/request";
 import { logoutAction } from "@/app/actions/auth";
 import { MobileNav, NavLink } from "@/components/nav-link";
@@ -11,6 +11,7 @@ import { db } from "@/server/db";
 import { unreadCount } from "@/server/services/notifications";
 import { canSeeApprovals } from "@/server/services/approvals";
 import { canSeePlanner } from "@/server/services/planner";
+import { canSeeCalls } from "@/server/services/cafm-calls";
 
 type Item = { href: string; label: string; icon: typeof Bell; perm: Permission; show?: (a: Actor) => boolean };
 const NAV: { section?: string; items: Item[] }[] = [
@@ -28,6 +29,7 @@ const NAV: { section?: string; items: Item[] }[] = [
     section: "Maintenance",
     items: [
       { href: "/work-orders", label: "Work orders", icon: ClipboardList, perm: "maintenance:view" },
+      { href: "/calls", label: "CAFM calls", icon: PhoneCall, perm: "maintenance:view", show: canSeeCalls },
       { href: "/ppm", label: "PPM schedules", icon: CalendarClock, perm: "ppm:view" },
       { href: "/inspections", label: "Inspections", icon: ClipboardCheck, perm: "inspections:view" },
       { href: "/approvals", label: "Approvals", icon: Stamp, perm: "maintenance:view", show: canSeeApprovals },

@@ -282,6 +282,11 @@ const ok = crypto.timingSafeEqual(Buffer.from(v1, "hex"), crypto.createHmac("sha
 
 Answer with any 2xx within 10 seconds. The same delivery can arrive twice; use `x-portal-delivery` to ignore repeats.
 
+## Reactive calls from the CAFM
+
+The portal can read reactive calls from the CAFM (read only) and put them in the history of the equipment they were
+about. Off until configured: [docs/CAFM-CALLS.md](docs/CAFM-CALLS.md).
+
 ## Backup and restore
 
 Docker Compose runs a `backup` service: database and documents every 24 hours into `./backups`, kept 14

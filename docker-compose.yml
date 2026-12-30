@@ -53,6 +53,13 @@ services:
       WEBHOOK_ALLOW_HTTP: ${WEBHOOK_ALLOW_HTTP:-false}
       WEBHOOK_ALLOW_PRIVATE: ${WEBHOOK_ALLOW_PRIVATE:-false}
       JOBS_INLINE: ${JOBS_INLINE:-true}
+      # Reactive calls from the CAFM (read only). Off until all four are set.
+      CAFM_API_URL: ${CAFM_API_URL:-}
+      CAFM_COMPANY_ID: ${CAFM_COMPANY_ID:-}
+      CAFM_USERNAME: ${CAFM_USERNAME:-}
+      CAFM_PASSWORD: ${CAFM_PASSWORD:-}
+      CAFM_SYNC_MINUTES: ${CAFM_SYNC_MINUTES:-60}
+      CAFM_ALLOW_ONLINE: ${CAFM_ALLOW_ONLINE:-false}
     depends_on:
       db:
         condition: service_healthy

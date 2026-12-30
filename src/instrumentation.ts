@@ -1,5 +1,5 @@
 /*
- * Starts the in-process sender for webhooks and emails when the Node server boots. It runs every
+ * Starts the in-process sender for webhooks and emails, and the CAFM reader, when the Node server boots. It runs every
  * JOBS_INTERVAL_SECONDS (default 15). Set JOBS_INLINE=false to switch it off, for example when you run
  * `npm run jobs:dispatch` from cron or a separate container instead. Running both is safe: rows are
  * claimed with SKIP LOCKED, so nothing is sent twice.
@@ -14,7 +14,8 @@ export async function register() {
     if (busy) return;
     busy = true;
     try {
-      const { runJobsOnce } = await import("@/server/jobs");
+      const { runJobsOnce, readCafmIfDue } = await import("@/server/jobs");
+      void readCafmIfDue().catch((e) => console.error("[cafm]", e instanceof Error ? e.message : e));
       await runJobsOnce();
     } catch (e) {
       console.error("[jobs]", e instanceof Error ? e.message : e);

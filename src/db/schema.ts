@@ -829,6 +829,66 @@ export const workOrders = pgTable(
 );
 
 /* ------------------------------------------------------------------ */
+/* Reactive calls read from the CAFM                                    */
+/* ------------------------------------------------------------------ */
+
+/** What the CAFM calls an "asset" on a call. In practice often a building, so it is tied to a portal location. */
+export const cafmPlaces = pgTable(
+  "cafm_places",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    reference: varchar("reference", { length: 200 }).notNull(),
+    name: text("name"),
+    locationId: uuid("location_id").references(() => locationNodes.id),
+    /** Set when a person chose the location. Null when it was matched by its code, or not at all. */
+    linkedBy: uuid("linked_by").references(() => users.id),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("cafm_places_ref_uq").on(t.orgId, t.reference)],
+);
+
+/** A copy of one reactive call. The CAFM stays the master: these columns are overwritten on every read. */
+export const cafmCalls = pgTable(
+  "cafm_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    externalId: varchar("external_id", { length: 100 }).notNull(),
+    number: varchar("number", { length: 60 }).notNull(),
+    status: varchar("status", { length: 60 }).notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    note: text("note"),
+    priority: text("priority"),
+    technician: text("technician"),
+    placeId: uuid("place_id").references(() => cafmPlaces.id),
+    reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The portal's own part, never touched by a read: the service record made from this call, or that it needs none. */
+    workOrderId: uuid("work_order_id").references(() => workOrders.id),
+    noAsset: boolean("no_asset").notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex("cafm_calls_external_uq").on(t.orgId, t.externalId),
+    index("cafm_calls_reported_idx").on(t.orgId, t.reportedAt),
+    index("cafm_calls_place_idx").on(t.placeId),
+    check("cafm_calls_one_answer", sql`NOT (${t.noAsset} AND ${t.workOrderId} IS NOT NULL)`),
+  ],
+);
+
+/** One row per organisation: when the CAFM was last read and how it went. */
+export const cafmSync = pgTable("cafm_sync", {
+  orgId: uuid("org_id").primaryKey().references(() => organizations.id),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  /** Set while a read is running, so two processes never read at the same time. */
+  running: boolean("running").notNull().default(false),
+  succeededAt: timestamp("succeeded_at", { withTimezone: true }),
+  error: text("error"),
+});
+
+/* ------------------------------------------------------------------ */
 /* Spare parts stock                                                   */
 /* ------------------------------------------------------------------ */
 
