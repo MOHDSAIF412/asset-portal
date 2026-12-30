@@ -117,6 +117,34 @@ async function main() {
     await expectText(page, "Cooling capacity");
   });
 
+  await step("3D parts: draws the chiller, records a not usable part, and shows it as checked", async () => {
+    await page.goto(`${BASE}/assets?q=Chiller%201`);
+    await page.getByRole("link", { name: "Chiller 1" }).first().click();
+    await page.waitForURL(/\/assets\/[0-9a-f-]{36}$/);
+    await page.getByRole("link", { name: "See them in 3D" }).click();
+    await page.waitForURL(/tab=parts/);
+    await page.locator("section[aria-label^='3D drawing'] canvas").waitFor();
+    const list = page.getByRole("complementary", { name: "Parts" });
+    await list.getByRole("button", { name: /Expansion valves.*Past standard life/ }).waitFor();
+    await list.getByRole("button", { name: /Compressors/ }).click();
+    await list.getByRole("button", { name: "Record a check" }).click();
+    await page.locator("dialog[open]").getByText("Not usable").click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
+    await expectText(page, "Say why it is not usable");
+    await page.fill("#partNotes", "Seized on circuit B");
+    await page.locator("dialog[open]").getByRole("button", { name: "Save" }).click();
+    await expectText(page, "Checked by a person");
+    await expectText(page, /not usable\. Seized on circuit B/);
+    await page.getByRole("button", { name: "Play the tour" }).click();
+    await expectText(page, "Compressors: not usable");
+    await page.getByRole("button", { name: "Next part" }).click();
+    await expectText(page, "Expansion valves: past standard life");
+    await page.getByRole("button", { name: "Stop" }).click();
+    await page.getByRole("button", { name: "Blueprint" }).click();
+    await expectText(page, "Front, not to scale");
+    await shot(page, "04b-parts");
+  });
+
   let assetUrl = "";
   console.log("Create, edit, archive");
   await step("form blocks invalid input with field errors and keeps what was typed", async () => {

@@ -4,7 +4,7 @@ import { db } from "@/server/db";
 import { requireActor } from "@/server/request";
 import { getAssetProfile } from "@/server/services/assets";
 import { AppError } from "@/server/errors";
-import { Alert, Badge, Card, DL, LinkButton, PageHeader, Stat, StatStrip, Table, td, th, cx } from "@/components/ui";
+import { Alert, Badge, Card, DL, EmptyState, LinkButton, PageHeader, Stat, StatStrip, Table, td, th, cx } from "@/components/ui";
 import { ClassBadge, ConditionBadge, CriticalityBadge, OpStatus, StageBadge } from "@/components/status";
 import { AddEventForm, ApproveEventButton, ArchiveButton } from "@/components/asset-actions";
 import { ASSESSMENT_METHOD, DOCUMENT_KIND, ENVIRONMENT, INSPECTION_RESULT, INSPECTION_TYPE, LIFECYCLE_EVENT, MAINTENANCE_STRATEGY, OWNERSHIP, WARRANTY_CLAIM_STATUS, label } from "@/lib/domain";
@@ -12,6 +12,9 @@ import { ageStart, formatAge, formatDate, todayIso } from "@/lib/dates";
 import { CONDITION_GRADE_LABEL, RECOMMENDATION_LABEL, STAGE_LABEL } from "@/lib/engine";
 import { getEvaluation, loadEngineSettings } from "@/server/services/lifecycle";
 import { assetForecast } from "@/server/services/insights";
+import { assetParts } from "@/server/services/parts";
+import { NEEDS_ACTION, PART_MODELS, partsSummary } from "@/lib/parts";
+import { PartsViewer } from "@/components/parts/parts-viewer";
 import { AssetForecastPanel } from "@/components/asset-forecast";
 import { listAssessments } from "@/server/services/condition";
 import { listInspections } from "@/server/services/inspections";
@@ -51,6 +54,7 @@ export const metadata = { title: "Asset" };
 
 const TABS = [
   ["overview", "Overview", "assets:view"],
+  ["parts", "3D parts", "condition:view"],
   ["forecast", "Forecast", "lifecycle:view"],
   ["details", "Details", "assets:view"],
   ["maintenance", "Maintenance", "maintenance:view"],
@@ -89,6 +93,7 @@ export default async function AssetProfile({ params, searchParams }: { params: P
   const today = todayIso();
   const can = (perm: string) => actor.permissions.has(perm as never) && !a.archivedAt;
   const ev = tab === "overview" && actor.permissions.has("lifecycle:view") ? await getEvaluation(db, a.id) : null;
+  const parts = (tab === "overview" || tab === "parts") && actor.permissions.has("condition:view") ? await assetParts(db, actor, a.id) : null;
   const started = ageStart(a);
   const lifeDrawn = Boolean(ev && ev.recommendation !== "retired" && canDrawLife(started?.date, today, ev.adjustedLifeYears));
   const planAt = lifeDrawn ? (await loadEngineSettings(db, actor.orgId)).thresholds.planLifePct / 100 : 1;
@@ -160,6 +165,12 @@ export default async function AssetProfile({ params, searchParams }: { params: P
 
       {tab === "overview" && (
         <div className="grid gap-5 lg:grid-cols-3">
+          {parts?.parts.some((x) => NEEDS_ACTION.has(x.status)) && (
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg bg-brand-950 px-5 py-4 text-white shadow-card lg:col-span-3">
+              <p className="min-w-0 text-sm"><strong className="font-semibold">Parts:</strong> {partsSummary(parts.parts)}</p>
+              <LinkButton href={`/assets/${a.id}?tab=parts`}>See them in 3D</LinkButton>
+            </div>
+          )}
           {ev && (
             <Card title="Lifecycle assessment" className="lg:col-span-3">
               {lifeDrawn && (
@@ -284,6 +295,16 @@ export default async function AssetProfile({ params, searchParams }: { params: P
           )}
         </div>
       )}
+
+      {tab === "parts" && (parts ? (
+        <PartsViewer asset={{ id: a.id, code: a.assetCode, name: a.name }} model={parts.model} parts={parts.parts} today={today} canRecord={can("condition:create")} canVoid={can("condition:edit")} />
+      ) : (
+        <Card>
+          <EmptyState title="No 3D drawing for this kind of asset" action={actor.permissions.has("assets:edit") && !a.archivedAt ? <LinkButton href={`/assets/${a.id}/edit`}>Change the category</LinkButton> : undefined}>
+            Drawings are chosen from the category and the name. There are drawings for {PART_MODELS.map((m) => m.name.replace(/^(?!UPS)./, (c) => c.toLowerCase())).join(", ")}.
+          </EmptyState>
+        </Card>
+      ))}
 
       {tab === "forecast" && <AssetForecastPanel assetId={a.id} f={await assetForecast(db, actor, a.id)} />}
 

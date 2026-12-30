@@ -172,6 +172,25 @@ Approvals inbox.
   and its PPM schedules archived) → complete once it has physically left (the asset becomes Disposed,
   proceeds and costs go to its financial records). Open work orders block completion.
 
+### 3D parts
+
+The **3D parts** tab of an asset draws the equipment as a hologram or a blueprint and marks each part against its
+standard life. *Play the tour* flies from part to part, worst first.
+
+- `src/lib/part-catalogue.ts` lists 17 equipment types, their parts, each part's standard life and the source of that
+  figure. Figures marked `estimate` are trade rules of thumb with no published table behind them, and the screen says so.
+- `src/lib/part-shapes.ts` holds the drawings as data. They show a typical layout, not a maker's drawing of the unit.
+- `src/lib/parts.ts` holds the rules. **Age never says a part is broken**: past its life a part is "past standard life",
+  striped and see-through. Only a recorded check makes a part "poor" or "not usable", drawn solid.
+- A part is as old as the asset until a replacement is recorded. Filters and belts are the exception: they are changed
+  at PPM, so without a record their age is unknown. The engine's environment factor shortens part life,
+  except for test intervals set by a code. A "good" or "worn" check that has gone stale gives way to age.
+- The drawing is chosen from the type, subcategory, name and category, in that order (`MODEL_RULES`). With no match the
+  tab says so instead of showing a wrong drawing.
+- Checks and replacements are append-only (`part_records`) and also appear on the timeline. They do not change the
+  asset's condition grade or health score.
+- Seeing the tab needs `condition:view`, recording `condition:create`, voiding `condition:edit`.
+
 ## Security model
 
 - Login by assigned User ID, employee ID or email (case-insensitive) + password.

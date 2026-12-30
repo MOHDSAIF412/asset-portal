@@ -566,6 +566,33 @@ export const conditionAssessments = pgTable(
   (t) => [index("condition_assessments_asset_idx").on(t.assetId, t.assessedOn), check("condition_grade_range", sql`${t.grade} BETWEEN 1 AND 5`)],
 );
 
+/**
+ * What was found on one part of an asset, or that the part was replaced. Which parts exist comes from
+ * lib/part-catalogue.ts, so part_key is checked by the service. Append-only like assessments.
+ */
+export const partRecords = pgTable(
+  "part_records",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    assetId: uuid("asset_id").notNull().references(() => assets.id),
+    partKey: varchar("part_key", { length: 40 }).notNull(),
+    kind: varchar("kind", { length: 20 }).$type<"check" | "replacement">().notNull(),
+    /** Set for a check, empty for a replacement. */
+    state: varchar("state", { length: 20 }).$type<"good" | "worn" | "poor" | "not_usable">(),
+    doneOn: date("done_on").notNull(),
+    doneBy: text("done_by"),
+    reference: varchar("reference", { length: 120 }),
+    notes: text("notes"),
+    recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    ...voidable,
+  },
+  (t) => [
+    index("part_records_asset_idx").on(t.assetId, t.partKey, t.doneOn),
+    check("part_records_kind", sql`(${t.kind} = 'check' AND ${t.state} IS NOT NULL AND ${t.state} IN ('good','worn','poor','not_usable')) OR (${t.kind} = 'replacement' AND ${t.state} IS NULL)`),
+  ],
+);
+
 /** Statutory, third-party and routine inspections, with the next due date. Append-only like assessments. */
 export const inspections = pgTable(
   "inspections",

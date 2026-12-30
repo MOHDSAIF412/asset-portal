@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { clientIp, requireActor, runTx, type ActionState } from "@/server/request";
 import { addAssessment, voidAssessment } from "@/server/services/condition";
 import { addInspection, voidInspection } from "@/server/services/inspections";
+import { addPartRecord, voidPartRecord } from "@/server/services/parts";
 import { archiveDocument, uploadDocument } from "@/server/services/documents";
 import { addClaim, addWarranty, archiveWarranty, updateClaim, updateWarranty } from "@/server/services/warranties";
 import { resetEngineSettings, saveEngineSettings } from "@/server/services/lifecycle";
@@ -100,4 +101,14 @@ export async function saveEngineSettingsAction(_: ActionState, f: FormData): Pro
   });
   if (res.ok) revalidatePath("/", "layout");
   return res;
+}
+
+export async function addPartRecordAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const actor = await requireActor("condition:create");
+  const id = str(f, "assetId");
+  return done(id, await runTx(async (tx) => (await addPartRecord(tx, actor, id, fields(f), await clientIp()), { ok: true, message: "Recorded" })));
+}
+export async function voidPartRecordAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const actor = await requireActor("condition:edit");
+  return done(str(f, "assetId"), await runTx(async (tx) => void (await voidPartRecord(tx, actor, str(f, "id"), str(f, "reason"), await clientIp()))));
 }
