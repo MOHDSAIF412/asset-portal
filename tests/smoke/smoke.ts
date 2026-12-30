@@ -229,6 +229,34 @@ async function main() {
     await expectText(page, "Always has every permission");
     await shot(page, "10-roles");
   });
+  await step("users and roles are reached from the menu, and the list filters", async () => {
+    await page.goto(`${BASE}/`);
+    await page.getByRole("link", { name: "Users and roles" }).first().click();
+    await page.getByRole("heading", { name: "Users", exact: true }).waitFor();
+    await page.locator("main input[name=q]").fill("ctr-77");
+    await page.selectOption("select[name=status]", "invited");
+    await page.locator("main").getByRole("button", { name: "Apply" }).click();
+    await expectText(page, /^1 of \d+ accounts$/);
+    await expectText(page, "Smoke Contractor");
+    await shot(page, "10-users");
+    await page.locator("main").getByRole("link", { name: "Contractor", exact: true }).click();
+    await page.getByRole("link", { name: "Copy role" }).waitFor();
+    await expectText(page, "Smoke Contractor");
+  });
+  await step("copy a role, change it, then delete it", async () => {
+    await page.getByRole("link", { name: "Copy role" }).click();
+    await expectText(page, "New role, copied from Contractor");
+    await page.fill("#name", "Smoke role");
+    await page.getByLabel("Reports and Analytics: View").check();
+    await page.getByRole("button", { name: "Create role" }).click();
+    await expectText(page, "Role created");
+    if (!(await page.getByLabel("Reports and Analytics: View").isChecked()) || !(await page.getByLabel("Asset Register: View").isChecked())) throw new Error("role not saved as ticked");
+    await shot(page, "10-role-created");
+    await page.getByRole("button", { name: "Delete role" }).click();
+    await page.locator("dialog[open]").getByRole("button", { name: "Delete role" }).click();
+    await expectText(page, "Role deleted");
+    if (await page.getByText("Smoke role").count()) throw new Error("role still listed");
+  });
   await step("audit log shows sign-ins and changes", async () => {
     await page.goto(`${BASE}/admin/audit`);
     await expectText(page, "auth.login");

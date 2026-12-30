@@ -9,7 +9,7 @@ import { zodFieldErrors } from "@/server/validation/asset";
 import { hashPassword, passwordProblem, verifyPassword } from "@/server/auth/password";
 import { consumeUserToken, issueUserToken, revokeAllSessions } from "@/server/auth/core";
 import { diffRecords } from "@/lib/diff";
-import { ACTIONS, MODULES, isPermission } from "@/lib/permissions";
+import { ACTIONS, MODULES, isChecked, isPermission } from "@/lib/permissions";
 
 const optStr = (max: number) =>
   z
@@ -78,15 +78,22 @@ export async function listUsers(db: DbOrTx, actor: Actor) {
   assertCan(actor, "users:view");
   const rows = await db.select().from(users).where(eq(users.orgId, actor.orgId)).orderBy(asc(users.fullName));
   const ur = await db
-    .select({ userId: userRoles.userId, name: roles.name })
+    .select({ userId: userRoles.userId, id: roles.id, name: roles.name })
     .from(userRoles)
     .innerJoin(roles, eq(roles.id, userRoles.roleId))
-    .where(eq(roles.orgId, actor.orgId));
+    .where(eq(roles.orgId, actor.orgId))
+    .orderBy(asc(roles.name));
+  const sc = await db
+    .select({ userId: userScopes.userId, name: locationNodes.name })
+    .from(userScopes)
+    .innerJoin(locationNodes, eq(locationNodes.id, userScopes.locationId))
+    .where(eq(locationNodes.orgId, actor.orgId))
+    .orderBy(asc(locationNodes.name));
   return rows.map(({ passwordHash: _ph, mfaSecretEnc: _m, mfaRecoveryHashes: _r, mfaLastStep: _l, ...u }) => {
     void _m;
     void _r;
     void _l;
-    return { ...u, hasPassword: Boolean(_ph), mfaEnabled: Boolean(u.mfaEnabledAt), roles: ur.filter((r) => r.userId === u.id).map((r) => r.name) };
+    return { ...u, hasPassword: Boolean(_ph), mfaEnabled: Boolean(u.mfaEnabledAt), roles: ur.filter((r) => r.userId === u.id).map(({ id, name }) => ({ id, name })), locations: sc.filter((s) => s.userId === u.id).map((s) => s.name) };
   });
 }
 
@@ -265,16 +272,34 @@ export async function saveRole(db: DbOrTx, actor: Actor, id: string | null, inpu
   if (!before) throw notFound("Role not found");
   if (before.code === "super_admin") throw forbidden("The System Super Administrator role always has every permission");
   const old = (await db.select().from(rolePermissions).where(eq(rolePermissions.roleId, id))).map((p) => `${p.module}:${p.action}`);
-  const removedNotHeld = old.filter((p) => !data.permissions.includes(p) && !actor.permissions.has(p));
+  // Permissions nothing checks yet have no tick box, so the form can't send them. Keep them as they were.
+  const permissions = [...new Set([...data.permissions, ...old.filter((p) => !isChecked(p))])];
+  const removedNotHeld = old.filter((p) => !permissions.includes(p) && !actor.permissions.has(p));
   if (removedNotHeld.length) throw forbidden("You can't remove permissions you don't hold yourself");
   const [r] = await db.update(roles).set({ name: data.name, description: data.description, updatedAt: new Date() }).where(eq(roles.id, id)).returning();
   await db.delete(rolePermissions).where(eq(rolePermissions.roleId, id));
-  if (data.permissions.length)
-    await db.insert(rolePermissions).values(data.permissions.map((p) => ({ roleId: id, module: p.split(":")[0], action: p.split(":")[1] })));
-  const added = data.permissions.filter((p) => !old.includes(p));
-  const removed = old.filter((p) => !data.permissions.includes(p));
+  if (permissions.length)
+    await db.insert(rolePermissions).values(permissions.map((p) => ({ roleId: id, module: p.split(":")[0], action: p.split(":")[1] })));
+  const added = permissions.filter((p) => !old.includes(p));
+  const removed = old.filter((p) => !permissions.includes(p));
   await audit(db, actor, { action: "role.update", entityType: "role", entityId: id, summary: `Updated role ${r.name}`, meta: { added, removed }, ip });
   return r;
+}
+
+/** Removes a role made here. The ten starter roles stay, and so does any role someone still has. */
+export async function deleteRole(db: DbOrTx, actor: Actor, id: string, ip?: string | null) {
+  assertCan(actor, "users:manage");
+  if (!z.uuid().safeParse(id).success) throw notFound("Role not found");
+  // The row lock makes a simultaneous assignment wait, so the count below can't go stale.
+  const [r] = await db.select().from(roles).where(and(eq(roles.id, id), eq(roles.orgId, actor.orgId))).for("update");
+  if (!r) throw notFound("Role not found");
+  if (r.isSystem) throw forbidden("Built-in roles can't be deleted");
+  await assertCanGrantRoles(db, actor, [id]);
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(userRoles).where(eq(userRoles.roleId, id));
+  if (n) throw conflict(`${n} user${n === 1 ? " has" : "s have"} this role. Give them another role first.`);
+  await db.delete(rolePermissions).where(eq(rolePermissions.roleId, id));
+  await db.delete(roles).where(eq(roles.id, id));
+  await audit(db, actor, { action: "role.delete", entityType: "role", entityId: id, summary: `Deleted role ${r.name}`, ip });
 }
 
 export const PERMISSION_CATALOGUE = { modules: MODULES, actions: ACTIONS };

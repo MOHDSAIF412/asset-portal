@@ -1,8 +1,9 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { db } from "@/server/db";
 import { clientIp, requireActor, runTx, type ActionState } from "@/server/request";
-import { adminIssueReset, getUser, inviteUser, saveRole, setUserActive, unlockUser, updateUser } from "@/server/services/users";
+import { adminIssueReset, deleteRole, getUser, inviteUser, saveRole, setUserActive, unlockUser, updateUser } from "@/server/services/users";
 import { emailInvitation, emailResetLink } from "@/server/services/password-reset";
 import { adminResetMfa } from "@/server/services/mfa";
 
@@ -80,12 +81,26 @@ export async function resetLinkAction(_: ActionState, f: FormData): Promise<Acti
 export async function saveRoleAction(_: ActionState, f: FormData): Promise<ActionState> {
   const actor = await requireActor("users:manage");
   const id = (f.get("id") as string) || null;
+  let created = "";
   const res = await runTx(async (tx) => {
-    await saveRole(tx, actor, id, { name: String(f.get("name") ?? ""), description: String(f.get("description") ?? ""), permissions: f.getAll("perm").map(String) }, await clientIp());
+    const r = await saveRole(tx, actor, id, { name: String(f.get("name") ?? ""), description: String(f.get("description") ?? ""), permissions: f.getAll("perm").map(String) }, await clientIp());
+    if (!id) created = r.id;
     return { ok: true, message: "Role saved. Users with this role get the new permissions on their next page load." };
   });
   revalidatePath("/admin/roles");
+  if (res.ok && created) redirect(`/admin/roles?role=${created}&created=1`);
   return res;
+}
+
+export async function deleteRoleAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const actor = await requireActor("users:manage");
+  const res = await runTx(async (tx) => {
+    await deleteRole(tx, actor, String(f.get("id")), await clientIp());
+    return { ok: true };
+  });
+  if (!res.ok) return res;
+  revalidatePath("/admin/roles");
+  redirect("/admin/roles?deleted=1");
 }
 
 export async function resetMfaAction(_: ActionState, f: FormData): Promise<ActionState> {

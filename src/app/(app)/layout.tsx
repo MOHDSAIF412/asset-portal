@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { ArrowLeftRight, Bell, CalendarClock, ChartColumn, ClipboardCheck, ClipboardList, FileUp, HardHat, HeartPulse, LayoutDashboard, PackageX, Search, Settings, ShieldCheck, Sparkles, Stamp, Boxes } from "lucide-react";
+import { ArrowLeftRight, Bell, CalendarClock, ChartColumn, ClipboardCheck, ClipboardList, FileUp, HardHat, HeartPulse, LayoutDashboard, PackageX, Search, Settings, ShieldCheck, Sparkles, Stamp, Boxes, Users } from "lucide-react";
 import { requireActor } from "@/server/request";
 import { logoutAction } from "@/app/actions/auth";
 import { MobileNav, NavLink } from "@/components/nav-link";
 import { Mark } from "@/components/brand";
-import { settingsItems } from "@/lib/navigation";
+import { peopleItems, settingsItems } from "@/lib/navigation";
 import type { Permission } from "@/lib/permissions";
 import type { Actor } from "@/server/actor";
 import { db } from "@/server/db";
@@ -49,6 +49,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const nav = NAV.map((s) => ({ ...s, items: s.items.filter((i) => (i.show ? i.show(actor) : actor.permissions.has(i.perm))) })).filter((s) => s.items.length);
   const unread = await unreadCount(db, actor);
   const settings = settingsItems(actor.permissions);
+  const people = peopleItems(actor.permissions);
   const initials = actor.fullName.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   const sidebar = (
     <div className="flex min-h-full flex-col">
@@ -67,9 +68,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           </div>
         ))}
-        {settings.length > 0 && (
-          <div className="mt-auto border-t border-white/10 pt-3">
-            <NavLink href={settings[0].href} match={["/admin", "/locations", "/categories"]} icon={<Settings size={18} strokeWidth={1.75} />}>Settings</NavLink>
+        {(people.length > 0 || settings.length > 0) && (
+          <div className="mt-auto space-y-0.5 border-t border-white/10 pt-3">
+            {people.length > 0 && <NavLink href={people[0].href} match={people.map((i) => i.href)} icon={<Users size={18} strokeWidth={1.75} />}>Users and roles</NavLink>}
+            {settings.length > 0 && <NavLink href={settings[0].href} match={settings.map((i) => i.href)} icon={<Settings size={18} strokeWidth={1.75} />}>Settings</NavLink>}
           </div>
         )}
       </nav>
