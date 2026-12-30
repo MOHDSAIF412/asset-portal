@@ -158,6 +158,10 @@ export const WORK_STATUS = {
   closed: "Closed",
   cancelled: "Cancelled",
 } as const;
+export const PART_UNIT = { pcs: "pcs", set: "set", box: "box", roll: "roll", m: "m", kg: "kg", litre: "litre", can: "can" } as const;
+export const STOCK_MOVEMENT = { opening: "Opening count", received: "Received", used: "Used", returned: "Returned", counted: "Counted" } as const;
+/** "3 pcs", "2.5 m". */
+export const quantity = (n: number, unit: string) => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${unit}`;
 export const WARRANTY_CLAIM_STATUS = { open: "Open", accepted: "Accepted", rejected: "Rejected", closed: "Closed" } as const;
 
 export type MaintenanceClass = keyof typeof MAINTENANCE_CLASS;

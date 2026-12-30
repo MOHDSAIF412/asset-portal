@@ -11,6 +11,7 @@ import { assessParts, matchModel, PART_STATE, partsMentioned, type ModelDef, typ
 import { keys } from "@/lib/domain";
 import { getAssetRow, recordEvent } from "./assets";
 import { loadEngineSettings } from "./lifecycle";
+import { stockUsedOn } from "./stock-usage";
 
 type AssetRow = typeof assets.$inferSelect;
 export type PartHistory = PartRecord & { voidedAt: string | null; voidReason: string | null };
@@ -54,13 +55,18 @@ export async function assetParts(db: DbOrTx, actor: Actor, assetId: string): Pro
     voidReason: r.voidReason,
   }));
   // Contractor staff only see their own company's jobs, so they get no job hints here.
-  const jobs = can(actor, "maintenance:view") && !actor.contractorId
+  const closed = can(actor, "maintenance:view") && !actor.contractorId
     ? await db
         .select({ id: workOrders.id, number: workOrders.woNumber, title: workOrders.title, on: workOrders.completedOn, text: workOrders.partsReplaced })
         .from(workOrders)
-        .where(and(eq(workOrders.assetId, a.id), eq(workOrders.status, "closed"), sql`${workOrders.partsReplaced} is not null`))
+        .where(and(eq(workOrders.assetId, a.id), eq(workOrders.status, "closed")))
         .orderBy(asc(workOrders.completedOn))
     : [];
+  // A part is named either in the job's "Parts replaced" text or by what was taken from stock for it.
+  const used = await stockUsedOn(db, closed.map((j) => j.id));
+  const jobs = closed
+    .map((j) => ({ ...j, text: [j.text, ...used.filter((u) => u.workOrderId === j.id).map((u) => u.name)].filter(Boolean).join("; ") }))
+    .filter((j) => j.text);
   // An asset taken out of use stops ageing on that day.
   const today = todayIso();
   const out = [a.decommissioningDate, a.disposalDate].filter((d): d is string => Boolean(d)).sort()[0];

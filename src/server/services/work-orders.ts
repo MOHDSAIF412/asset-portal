@@ -18,6 +18,7 @@ import {
   WORK_TYPE,
   keys,
   label,
+  quantity,
   type LifecycleEventType,
   type WorkStatus,
   type WorkType,
@@ -25,6 +26,7 @@ import {
 import { EVENT_STATUSES, getAssetRow, recordEvent } from "./assets";
 import { contractorCovers } from "./contractors";
 import { pathLabels } from "./locations";
+import { stockUsedOn } from "./stock-usage";
 import { refreshEvaluation } from "./lifecycle";
 import { notify, usersWhoCan } from "./notifications";
 
@@ -75,7 +77,7 @@ const visibleTo = (actor: Actor, wo: Pick<WO, "contractorId" | "assigneeId">) =>
   !actor.contractorId || wo.contractorId === actor.contractorId || wo.assigneeId === actor.userId;
 
 /** Loads a work order the actor may see: same organisation, asset in scope, and (for contractors) their own work. */
-async function loadWo(db: DbOrTx, actor: Actor, id: string, forUpdate = false) {
+export async function loadWo(db: DbOrTx, actor: Actor, id: string, forUpdate = false) {
   assertCan(actor, "maintenance:view");
   if (!z.uuid().safeParse(id).success) throw notFound("Work order not found");
   const q = db.select().from(workOrders).where(and(eq(workOrders.id, id), eq(workOrders.orgId, actor.orgId)));
@@ -103,6 +105,9 @@ export function allowedActions(actor: Actor, wo: Pick<WO, "status" | "completedB
     reject: approve && wo.status === "completed",
     cancel: edit && !actor.contractorId && ACTIVE.includes(wo.status),
     note: (can(actor, "maintenance:edit") || can(actor, "maintenance:create") || can(actor, "maintenance:approve")) && visibleTo(actor, wo),
+    useParts: edit && can(actor, "stock:view") && ACTIVE.includes(wo.status),
+    // Leftovers can come back until the job is closed, and also after a cancellation.
+    returnParts: edit && can(actor, "stock:view") && wo.status !== "closed",
     upload: can(actor, "documents:create") && visibleTo(actor, wo),
   };
 }
@@ -146,7 +151,7 @@ async function nextWoNumber(db: DbOrTx, orgId: string) {
   return `${o.prefix}-${String(o.seq - 1).padStart(6, "0")}`;
 }
 
-async function logUpdate(db: DbOrTx, actor: Actor | null, woId: string, kind: string, opts: { from?: WorkStatus | null; to?: WorkStatus | null; note?: string | null } = {}) {
+export async function logUpdate(db: DbOrTx, actor: Actor | null, woId: string, kind: string, opts: { from?: WorkStatus | null; to?: WorkStatus | null; note?: string | null } = {}) {
   await db.insert(workOrderUpdates).values({ workOrderId: woId, kind, fromStatus: opts.from ?? null, toStatus: opts.to ?? null, note: opts.note ?? null, by: actor?.userId ?? null });
 }
 
@@ -435,11 +440,13 @@ function historyEvent(wo: Pick<WO, "workType" | "ppmScheduleId">): LifecycleEven
 
 async function writeHistory(db: DbOrTx, actor: Actor, wo: WO) {
   const cost = wo.totalCost ? ` Cost ${wo.currency} ${wo.totalCost.toLocaleString("en-US", { minimumFractionDigits: 2 })}.` : "";
+  const used = await stockUsedOn(db, [wo.id]);
+  const parts = used.length ? ` Parts from stock: ${used.map((u) => `${quantity(u.used, u.unit)} ${u.name}`).join(", ")}.` : "";
   await recordEvent(db, actor, {
     assetId: wo.assetId,
     eventType: historyEvent(wo),
     eventDate: wo.completedOn!,
-    description: `${WORK_TYPE[wo.workType]}: ${wo.title}. ${wo.workPerformed ?? ""}${cost}`.trim(),
+    description: `${WORK_TYPE[wo.workType]}: ${wo.title}. ${wo.workPerformed ?? ""}${parts}${cost}`.trim(),
     relatedReference: wo.externalRef ? `${wo.woNumber} / ${wo.externalRef}` : wo.woNumber,
     details: { workOrderId: wo.id, totalCost: wo.totalCost, downtimeHours: wo.downtimeHours },
   });
@@ -690,6 +697,7 @@ export async function getWorkOrder(db: DbOrTx, actor: Actor, id: string) {
     contractor: c ?? null,
     names: { raisedBy: wo.raisedBy ? nameOf(wo.raisedBy) : "PPM scheduler", assignee: nameOf(wo.assigneeId), completedBy: nameOf(wo.completedBy), verifiedBy: nameOf(wo.verifiedBy) },
     updates: updates.map((x) => ({ ...x.u, byName: x.by ?? (x.u.by ? "Unknown user" : "System") })),
+    parts: await stockUsedOn(db, [id]),
     documents: docs,
     schedule: schedule ?? null,
     actions: allowedActions(actor, wo, settings),

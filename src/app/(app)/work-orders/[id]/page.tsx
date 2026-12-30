@@ -5,11 +5,13 @@ import { requireActor } from "@/server/request";
 import { assigneeOptions, getWorkOrder } from "@/server/services/work-orders";
 import { contractorOptions } from "@/server/services/contractors";
 import { ACCEPT_ATTR } from "@/server/services/documents";
+import { partOptions } from "@/server/services/stock";
 import { AppError } from "@/server/errors";
 import { Alert, Badge, Card, DL, PageHeader, Stat, StatStrip } from "@/components/ui";
 import { CriticalityBadge, OpStatus, PriorityBadge, WorkStatusBadge, workTypeLabel } from "@/components/status";
 import { AssignDialog, CancelButton, CompleteForm, HoldButton, NoteForm, RejectButton, StartButton, VerifyForm, WorkOrderUpload } from "@/components/maintenance-forms";
-import { DOCUMENT_KIND, WORK_STATUS, label } from "@/lib/domain";
+import { ReturnPartDialog, TakePartDialog } from "@/components/stock-forms";
+import { DOCUMENT_KIND, WORK_STATUS, label, quantity } from "@/lib/domain";
 import { formatDate, todayIso } from "@/lib/dates";
 
 export const metadata = { title: "Work order" };
@@ -19,7 +21,7 @@ const money = (v: number | null | undefined, cur: string) => (v == null ? null :
 /** Only the rows that were filled in, so a short job reads as a short record. */
 const recorded = (items: [string, React.ReactNode][]) => items.filter(([, v]) => v != null && v !== "");
 const num = (v: number | null | undefined, unit: string) => (v == null ? null : `${v.toLocaleString("en-US")} ${unit}`);
-const UPDATE_LABEL: Record<string, string> = { created: "Raised", status: "Status", assigned: "Assigned", note: "Note", correction: "Correction" };
+const UPDATE_LABEL: Record<string, string> = { created: "Raised", status: "Status", assigned: "Assigned", note: "Note", part: "Parts", correction: "Correction" };
 
 export default async function WorkOrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ raised?: string }> }) {
   const actor = await requireActor("maintenance:view");
@@ -32,6 +34,8 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
   const { wo, asset, actions } = d;
   const today = todayIso();
   const [contractors, people] = actions.assign ? await Promise.all([contractorOptions(db, actor), assigneeOptions(db, actor, asset.id)]) : [[], []];
+  const stock = actions.useParts ? await partOptions(db, actor, asset.id) : [];
+  const seesStock = actor.permissions.has("stock:view");
   const closed = wo.status === "closed" || wo.status === "cancelled";
   const photos = d.documents.filter((x) => x.contentType.startsWith("image/"));
   const files = d.documents.filter((x) => !x.contentType.startsWith("image/"));
@@ -122,6 +126,28 @@ export default async function WorkOrderPage({ params, searchParams }: { params: 
               ]}
             />
           </Card>
+
+          {(d.parts.length > 0 || actions.useParts) && (
+            <Card title="Parts from stock" actions={actions.useParts && stock.length > 0 && <TakePartDialog workOrderId={wo.id} parts={stock} />}>
+              {d.parts.length === 0 ? (
+                <p className="text-sm text-muted">{stock.length ? "None taken yet." : "Nothing is in stock at the moment."}</p>
+              ) : (
+                <ul className="-my-2 divide-y divide-line text-sm">
+                  {d.parts.map((p) => (
+                    <li key={p.partId} className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 py-2">
+                      <span className="min-w-0 flex-1">
+                        {seesStock ? <Link href={`/spare-parts/${p.partId}`} className="font-medium hover:text-brand-600">{p.name}</Link> : <span className="font-medium">{p.name}</span>}
+                        <span className="block font-mono text-[13px] text-muted">{p.code}</span>
+                      </span>
+                      <span className="font-semibold tabular-nums">{quantity(p.used, p.unit)}</span>
+                      {actions.returnParts && <ReturnPartDialog workOrderId={wo.id} part={p} />}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {wo.status === "cancelled" && d.parts.length > 0 && actions.returnParts && <p className="mt-3 text-sm text-muted">This job was cancelled. Return anything that was not fitted.</p>}
+            </Card>
+          )}
 
           {(wo.completedOn || wo.workPerformed) && (
             <Card title="Service record">

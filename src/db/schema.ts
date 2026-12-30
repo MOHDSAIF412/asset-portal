@@ -828,6 +828,70 @@ export const workOrders = pgTable(
   ],
 );
 
+/* ------------------------------------------------------------------ */
+/* Spare parts stock                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One spare part in one store. The same part kept in two stores is two rows, so each has its own count
+ * and minimum. No prices here on purpose. on_hand only changes together with a stock_movements row.
+ */
+export const spareParts = pgTable(
+  "spare_parts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id),
+    code: varchar("code", { length: 40 }).notNull(),
+    name: text("name").notNull(),
+    unit: varchar("unit", { length: 12 }).notNull(),
+    /** Where it is kept. Empty = the central store, which everyone with stock access can draw from. */
+    locationId: uuid("location_id").references(() => locationNodes.id),
+    shelf: varchar("shelf", { length: 60 }),
+    /** The kind of asset it is for; these come first when a job is on such an asset. */
+    categoryId: uuid("category_id").references(() => assetCategories.id),
+    manufacturer: text("manufacturer"),
+    supplier: text("supplier"),
+    notes: text("notes"),
+    /** Empty = no minimum, never reported as short. */
+    minLevel: numeric("min_level", { precision: 12, scale: 2, mode: "number" }),
+    onHand: numeric("on_hand", { precision: 12, scale: 2, mode: "number" }).notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    createdBy: uuid("created_by").references(() => users.id),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("spare_parts_code_store_uq").on(t.orgId, sql`lower(${t.code})`, sql`coalesce(${t.locationId}, '00000000-0000-0000-0000-000000000000'::uuid)`),
+    check("spare_parts_not_negative", sql`${t.onHand} >= 0 AND coalesce(${t.minLevel}, 0) >= 0`),
+  ],
+);
+
+/** Every change to a stock count, in order. Append-only (database trigger); a mistake is put right with a new count. */
+export const stockMovements = pgTable(
+  "stock_movements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sparePartId: uuid("spare_part_id").notNull().references(() => spareParts.id),
+    kind: varchar("kind", { length: 12 }).$type<"opening" | "received" | "used" | "returned" | "counted">().notNull(),
+    /** Signed: what the movement added to the count. */
+    quantity: numeric("quantity", { precision: 12, scale: 2, mode: "number" }).notNull(),
+    balance: numeric("balance", { precision: 12, scale: 2, mode: "number" }).notNull(),
+    workOrderId: uuid("work_order_id").references(() => workOrders.id),
+    reference: varchar("reference", { length: 120 }),
+    note: text("note"),
+    by: uuid("by").notNull().references(() => users.id),
+    at: timestamp("at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    index("stock_movements_part_idx").on(t.sparePartId, t.at),
+    index("stock_movements_wo_idx").on(t.workOrderId),
+    check(
+      "stock_movements_kind",
+      sql`(${t.kind} IN ('opening','received') AND ${t.quantity} > 0 AND ${t.workOrderId} IS NULL) OR (${t.kind} = 'counted' AND ${t.workOrderId} IS NULL) OR (${t.kind} = 'used' AND ${t.quantity} < 0 AND ${t.workOrderId} IS NOT NULL) OR (${t.kind} = 'returned' AND ${t.quantity} > 0 AND ${t.workOrderId} IS NOT NULL)`,
+    ),
+    check("stock_movements_balance", sql`${t.balance} >= 0`),
+  ],
+);
+
 /** Every change to a work order, in order. Append-only (database trigger). */
 export const workOrderUpdates = pgTable(
   "work_order_updates",

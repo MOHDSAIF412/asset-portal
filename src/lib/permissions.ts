@@ -19,6 +19,7 @@ export const MODULES = {
   replacement: "Replacement Planning",
   disposal: "Asset Disposal",
   contractors: "Contractors and Service Providers",
+  stock: "Spare Parts Stock",
   reports: "Reports and Analytics",
   approvals: "Notifications and Approvals",
   users: "User and Role Management",
@@ -76,6 +77,7 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
       ...grant([...OPERATIONAL, "financials", "replacement", "disposal", "categories", "locations"], ["view", "create", "edit", "approve", "export"]),
       ...grant(["import_export"], ["view", "create", "export"]),
       ...grant(["contractors"], ["view"]),
+      ...grant(["stock"], ["view", "create", "edit"]),
       ...grant(["audit"], ["view"]),
     ],
   },
@@ -89,6 +91,7 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
       ...grant(OPERATIONAL, ["view", "create", "edit", "approve", "export"]),
       ...grant(["financials", "replacement", "disposal", "locations", "categories", "contractors"], ["view"]),
       ...grant(["replacement", "disposal"], ["create"]),
+      ...grant(["stock"], ["view", "create", "edit"]),
       ...grant(["approvals"], ["view", "approve"]),
     ],
   },
@@ -100,6 +103,7 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
     permissions: [
       ...grant(["dashboard", "reports"], ["view", "export"]),
       ...grant([...OPERATIONAL, "financials", "replacement", "locations", "categories", "contractors"], ["view", "export"]),
+      ...grant(["stock"], ["view"]),
       ...grant(["approvals"], ["view", "approve"]),
     ],
   },
@@ -111,7 +115,7 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
     permissions: [
       ...grant(["dashboard"], ["view"]),
       ...grant(OPERATIONAL, ["view", "create", "edit"]),
-      ...grant(["locations", "categories"], ["view"]),
+      ...grant(["locations", "categories", "stock"], ["view"]),
     ],
   },
   {
@@ -125,7 +129,7 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
       ...grant(["service_records", "inspections", "condition", "ppm", "maintenance"], ["view"]),
       ...grant(["maintenance"], ["edit"]),
       ...grant(["documents"], ["view", "create"]),
-      ...grant(["warranty"], ["view"]),
+      ...grant(["warranty", "stock"], ["view"]),
     ],
   },
   {
@@ -134,7 +138,7 @@ export const SYSTEM_ROLES: RoleTemplate[] = [
     description: "Logs requests and looks up assets.",
     allLocationsDefault: true,
     permissions: [
-      ...grant(["dashboard", "assets", "lifecycle", "locations", "categories", "maintenance", "service_records", "contractors"], ["view"]),
+      ...grant(["dashboard", "assets", "lifecycle", "locations", "categories", "maintenance", "service_records", "contractors", "stock"], ["view"]),
       ...grant(["service_records", "maintenance"], ["create"]),
     ],
   },
@@ -174,6 +178,10 @@ export const ROLE_UPGRADES: { level: number; role: string; permissions: Permissi
   // Phase 4: facilities managers propose replacements and request disposals for their sites;
   // asset managers (who already hold approve) decide.
   { level: 3, role: "facilities_manager", permissions: grant(["replacement", "disposal"], ["create"]) },
+  // Spare parts. Managers run the stores; everyone who works on jobs in-house sees the stock and takes from it.
+  ...["super_admin", "org_admin"].map((role) => ({ level: 4, role, permissions: grant(["stock"], ALL_ACTIONS) })),
+  ...["asset_manager", "facilities_manager"].map((role) => ({ level: 4, role, permissions: grant(["stock"], ["view", "create", "edit"]) })),
+  ...["project_manager", "engineer", "technician", "helpdesk", "auditor"].map((role) => ({ level: 4, role, permissions: grant(["stock"], ["view"]) })),
 ];
 
 /**
@@ -198,6 +206,7 @@ export const CHECKED: Partial<Record<Module, Action[]>> = {
   replacement: ["view", "create", "edit", "approve", "export"],
   disposal: ["view", "create", "edit", "approve"],
   contractors: ["view", "create", "edit"],
+  stock: ["view", "create", "edit"],
   reports: ["view", "export"],
   users: ["view", "create", "edit", "manage"],
   audit: ["view"],

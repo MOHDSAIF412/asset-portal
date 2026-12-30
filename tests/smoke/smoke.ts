@@ -433,6 +433,55 @@ async function main() {
     await page.getByRole("button", { name: "Upload", exact: true }).click();
     await expectText(page, /Uploaded/);
   });
+  await step("spare parts: take one for the job, return some, and see the stock and its history change", async () => {
+    await page.goto(breakdownUrl);
+    await page.getByRole("button", { name: "Take a part" }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.locator("#sparePartId").selectOption({ index: 1 }); // the chiller's own part comes first
+    await dialog.locator("#quantity").fill("500");
+    await dialog.getByRole("button", { name: "Take from stock" }).click();
+    await dialog.getByText("Only 40 litre in stock").first().waitFor();
+    await dialog.locator("#quantity").fill("25");
+    await dialog.getByRole("button", { name: "Take from stock" }).click();
+    await expectText(page, "25 litre Compressor oil (sample) taken from stock");
+    await page.getByRole("button", { name: "Return", exact: true }).click();
+    await dialog.locator("#quantity").fill("1.5");
+    await dialog.getByRole("button", { name: "Return to stock" }).click();
+    await expectText(page, "23.5 litre");
+    await shot(page, "16b-work-order-parts");
+    await page.getByRole("link", { name: "Compressor oil (sample)" }).click();
+    await page.waitForURL(/\/spare-parts\/[0-9a-f-]{36}$/);
+    await expectText(page, "Below its minimum by 3.5 litre.");
+    await page.getByRole("button", { name: "Receive stock" }).click();
+    await dialog.locator("#quantity").fill("10");
+    await dialog.locator("#reference").fill("DN-1001");
+    await dialog.getByRole("button", { name: "Add to stock" }).click();
+    await expectText(page, "DN-1001");
+    await expectText(page, "26.5 litre");
+    await shot(page, "16c-spare-part");
+  });
+  await step("spare parts list: add a part, find it, and reach short parts from the dashboard", async () => {
+    await page.goto(BASE);
+    await page.getByRole("link", { name: "Spare parts", exact: true }).click();
+    await page.waitForURL(/\/spare-parts$/);
+    await page.getByRole("button", { name: "Add spare part" }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.locator("#name").fill("Smoke contactor 32 A");
+    await dialog.locator("#opening").fill("2");
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await dialog.getByText("Enter a part number").waitFor();
+    if ((await dialog.locator("#name").inputValue()) === "") throw new Error("form lost what was typed after a validation error");
+    await dialog.locator("#code").fill("SMK-32A");
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.goto(`${BASE}/spare-parts?q=smk-32`);
+    await expectText(page, "Smoke contactor 32 A");
+    await page.goto(BASE);
+    await page.getByRole("link", { name: /Spare parts below minimum/ }).click();
+    await expectText(page, "Panel filter G4 592 x 592 (sample)");
+    await page.goto(`${BASE}/spare-parts`);
+    await shot(page, "16d-spare-parts");
+  });
   await step("breakdown work: start, complete with root cause and costs; no self-verification", async () => {
     await page.goto(breakdownUrl);
     await page.getByRole("button", { name: "Start work" }).click();
