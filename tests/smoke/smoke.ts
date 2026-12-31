@@ -74,6 +74,17 @@ async function main() {
     await login(page, ADMIN, "wrong-password-1");
     await expectText(page, "User ID or password is incorrect");
   });
+  await step("a sign-in page left open during an update reloads itself", async () => {
+    // An action id from another build, as an old page would send.
+    await page.goto(`${BASE}/login`);
+    await page.route("**/login", (r) => (r.request().method() === "POST" ? r.continue({ headers: { ...r.request().headers(), "next-action": `60${"0".repeat(40)}` } }) : r.continue()));
+    await page.fill("#identifier", ADMIN);
+    await page.fill("#password", PW);
+    await page.click("button[type=submit]");
+    await expectText(page, "The portal was updated");
+    await page.unroute("**/login");
+    await page.locator("#identifier").waitFor({ timeout: 8000 });
+  });
   await step("seeded admin must change password at first sign-in", async () => {
     await login(page, ADMIN, PW);
     await page.waitForURL(/\/account\/password/);
